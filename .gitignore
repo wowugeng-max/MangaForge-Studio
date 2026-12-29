@@ -12,6 +12,9 @@ workspace/novel-store.json
 workspace/novel.sqlite
 workspace/novel.sqlite-shm
 workspace/novel.sqlite-wal
+workspace/.mangaforge/kernel/
+workspace/.mangaforge/oh-story-core/
+workspace/.mangaforge/skill-update-state.json
 
 # Python caches
 **/__pycache__/
@@ -50,6 +53,7 @@ workspace/fingerprint-lib/contract-selection.json
 # UI build artifacts
 ui/web/dist/
 ui/web/.vite/
+ui/server/.build-check/
 
 # Logs and temp files
 *.log

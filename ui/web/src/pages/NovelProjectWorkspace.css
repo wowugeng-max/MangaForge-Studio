@@ -69,9 +69,9 @@
   flex-shrink: 0;
   height: var(--novel-shell-topbar-height);
   display: grid;
-  grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto;
+  grid-template-columns: minmax(120px, 190px) auto minmax(0, 1fr);
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 0 14px 0 10px;
   background: linear-gradient(180deg, #ffffff 0%, #fbfcfe 100%);
   border-bottom: 1px solid var(--novel-color-border);
@@ -90,8 +90,17 @@
 
 .novel-workspace-topbar-left {
   min-width: 0;
+  overflow: hidden;
   flex-shrink: 1;
   gap: 4px;
+}
+
+.novel-workspace-title {
+  margin: 0 !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .novel-workspace-topbar-left .ant-btn {

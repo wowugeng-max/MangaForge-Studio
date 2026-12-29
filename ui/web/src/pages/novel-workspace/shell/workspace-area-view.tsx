@@ -451,6 +451,8 @@ export function NovelWorkspaceAreaView(props: NovelWorkspaceAreaViewProps) {
         onCancelEditorRevision={cancelEditorRevision}
         onRetryEditorRevision={retryEditorRevision}
         onLoadEditorRevisionDiagnostics={loadEditorRevisionDiagnostics}
+        selectedModelId={Number(selectedModelId || 0) || undefined}
+        onRefreshProjectModules={loadProjectModules}
         isImmersiveShell={isImmersiveShell}
         onChapterTextChange={(next) => {
           const chapterId = activeChapterId

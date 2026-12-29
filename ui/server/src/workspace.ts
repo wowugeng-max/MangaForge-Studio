@@ -62,6 +62,8 @@ export async function ensureWorkspaceStructure(activeWorkspace: string) {
 }
 
 export async function loadActiveWorkspace(): Promise<string> {
+  const envWs = String(process.env.MANGA_WORKSPACE || '').trim()
+  if (envWs) return resolve(envWs)
   const workspaceConfigPath = getWorkspaceConfigPath()
   const defaultWorkspace = getDefaultWorkspace()
   try {
@@ -100,5 +102,6 @@ export function loadActiveWorkspaceSync(configPath: string = getWorkspaceConfigP
 }
 
 export async function saveActiveWorkspace(activeWorkspace: string) {
+  if (String(process.env.MANGA_WORKSPACE || '').trim()) return
   await writeFile(getWorkspaceConfigPath(), `${JSON.stringify({ activeWorkspace }, null, 2)}\n`, 'utf8')
 }

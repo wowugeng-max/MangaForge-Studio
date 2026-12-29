@@ -3,7 +3,7 @@ import { ALL_CAPABILITIES, REGISTERED_ARTIFACT_KINDS } from '../artifact-kinds'
 import { findUnknownVariables } from '../template'
 
 export const KERNEL_MOUNTS = [
-  'current_chapter', 'previous_chapter', 'outline', 'characters', 'world',
+  'current_chapter', 'previous_chapter', 'history_chapters', 'outline', 'characters', 'world',
   'tracking', 'skill_tree', 'agents', 'review_report', 'canvas_node',
   'user_brief', 'continue_window', 'continue_previous',
   'adapt_skill', 'verb_templates',

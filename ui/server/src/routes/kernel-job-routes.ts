@@ -3,6 +3,8 @@ import { readFileSync } from 'node:fs'
 import { commitKernelCandidate } from '../kernel/jobs/commit'
 import { getKernelArtifact, getKernelJobDetail, listKernelJobs } from '../kernel/jobs/repo'
 import { cancelKernelJob, createAndRunKernelJob, getKernelJobProgress } from '../kernel/jobs/run-job'
+import { buildProjectStoryFlow, syncMissingChaptersFromOutlines } from '../kernel/jobs/story-flow'
+import { readProjectTrackingLedger, saveManualTrackingFix } from '../kernel/jobs/tracking-ledger'
 
 export type KernelJobRoutesDeps = {
   getWorkspace: () => string
@@ -71,6 +73,61 @@ export function registerKernelJobRoutes(app: Express, deps: KernelJobRoutesDeps)
       const result = await commitKernelCandidate(deps.getWorkspace(), String(req.params?.id || ''), String(req.body?.candidate_id || ''))
       if (!result.ok) return res.status(result.status).json({ error: result.message, code: result.code })
       res.json({ ok: true, commits: result.commits })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.get('/api/kernel/projects/:projectId/tracking-ledger', (req, res) => {
+    try {
+      const projectId = Number(req.params?.projectId || 0)
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({ error: 'invalid projectId', code: 'INVALID_PROJECT_ID' })
+      }
+      res.json({ ok: true, ledger: readProjectTrackingLedger(deps.getWorkspace(), projectId) })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.put('/api/kernel/projects/:projectId/tracking-ledger', async (req, res) => {
+    try {
+      const projectId = Number(req.params?.projectId || 0)
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({ error: 'invalid projectId', code: 'INVALID_PROJECT_ID' })
+      }
+      const result = await saveManualTrackingFix(deps.getWorkspace(), projectId, {
+        files: Array.isArray(req.body?.files) ? req.body.files : [],
+        note: typeof req.body?.note === 'string' ? req.body.note : undefined,
+      })
+      if (!result.ok) return res.status(result.status).json({ error: result.message, code: result.code })
+      res.json(result)
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.get('/api/kernel/projects/:projectId/story-flow', async (req, res) => {
+    try {
+      const projectId = Number(req.params?.projectId || 0)
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({ error: 'invalid projectId', code: 'INVALID_PROJECT_ID' })
+      }
+      res.json({ ok: true, flow: await buildProjectStoryFlow(deps.getWorkspace(), projectId) })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.post('/api/kernel/projects/:projectId/sync-outline-chapters', async (req, res) => {
+    try {
+      const projectId = Number(req.params?.projectId || 0)
+      if (!Number.isInteger(projectId) || projectId <= 0) {
+        return res.status(400).json({ error: 'invalid projectId', code: 'INVALID_PROJECT_ID' })
+      }
+      const result = await syncMissingChaptersFromOutlines(deps.getWorkspace(), projectId)
+      if (!result.ok) return res.status(result.status).json({ error: result.message, code: result.code })
+      res.json(result)
     } catch (error: any) {
       res.status(500).json({ error: String(error?.message || error) })
     }

@@ -544,7 +544,13 @@ export function useNovelWorkspaceBaseModel() {
   const activeChapterUpdatedAt = activeChapter?.updated_at || null
   const activeChapterDiagnosticsData = resolveActiveChapterOwnedData(activeChapterDiagnostics, activeChapterIdNumber, activeChapterUpdatedAt)
   const activeContextPackageData = resolveActiveChapterOwnedData(activeChapterContextPackage, activeChapterIdNumber, activeChapterUpdatedAt)
-  const modelOptions = useMemo(() => models.map((model: any) => {
+  const modelOptions = useMemo(() => models
+    .filter((model: any) => {
+      const caps = model?.capabilities && typeof model.capabilities === 'object' ? model.capabilities : {}
+      const isMediaOnly = Boolean(caps.text_to_image || caps.image_to_image || caps.text_to_video || caps.image_to_video) && !caps.chat && !caps.reasoning
+      return !isMediaOnly
+    })
+    .map((model: any) => {
     const modelName = String(model.display_name || model.model_name || '未命名模型')
     const providerName = String(model.provider || '未知厂商')
     const fullLabel = `${modelName} · ${providerName}`
@@ -731,7 +737,7 @@ export function useNovelWorkspaceBaseModel() {
       }
     : null
 
-  const onWriteContinue = () => {
+  const onWriteContinue = (requestedCount: number = 2) => {
     if (!activeChapter) {
       message.warning('请先选择章节')
       return
@@ -741,7 +747,15 @@ export function useNovelWorkspaceBaseModel() {
       message.warning('后面没有空章')
       return
     }
-    void continueJob.start({ fromChapterNo: from, count: 2 })
+    const desired = Math.max(1, Math.min(3, Math.floor(Number(requestedCount) || 2)))
+    let available = 0
+    for (let offset = 0; offset < desired; offset += 1) {
+      const row = sortedChapters.find(ch => Number(ch.chapter_no || 0) === from + offset)
+      if (!row || String(row.chapter_text || '').trim().length > 0) break
+      available += 1
+    }
+    const count = Math.max(1, available)
+    void continueJob.start({ fromChapterNo: from, count })
   }
 
   const onCancelContinue = () => {

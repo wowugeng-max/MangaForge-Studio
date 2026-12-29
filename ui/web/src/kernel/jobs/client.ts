@@ -4,6 +4,8 @@ import type {
   KernelContractListItem,
   KernelJobDetail,
   KernelRequest,
+  ProjectStoryFlow,
+  ProjectTrackingLedger,
 } from './types'
 import { CHAPTER_KERNEL_VERBS } from './types'
 
@@ -38,6 +40,7 @@ export function createKernelJobApi(request: KernelRequest) {
         model_id: input.modelId,
       }
       if (input.contractIds?.length) body.contract_ids = input.contractIds
+      if (input.candidateModelIds?.length) body.candidate_model_ids = input.candidateModelIds
       const { status, data } = await request('POST', '/kernel/jobs', body)
       const jobId = String(data?.job?.id || '')
       if (status >= 200 && status < 300 && jobId) return { ok: true, jobId }
@@ -48,6 +51,7 @@ export function createKernelJobApi(request: KernelRequest) {
       projectId: number
       chapterId: number
       modelId: number
+      candidateModelIds?: number[]
       verb: string
       userBrief?: { title?: string; genre?: string; idea?: string; length_target?: string; constraints?: string }
       subjectType?: 'chapter' | 'project' | 'pack'
@@ -66,6 +70,7 @@ export function createKernelJobApi(request: KernelRequest) {
         verb: input.verb,
         model_id: input.modelId,
       }
+      if (input.candidateModelIds?.length) body.candidate_model_ids = input.candidateModelIds
       if (input.subjectKey) body.subject_key = input.subjectKey
       if (input.userBrief && String(input.userBrief.length_target || '').trim()) {
         body.user_brief = input.userBrief
@@ -144,6 +149,54 @@ export function createKernelJobApi(request: KernelRequest) {
       const { status, data } = await request('PUT', '/kernel/verb-defaults', { defaults })
       if (status >= 200 && status < 300 && data?.ok) {
         return { ok: true as const, defaults: data.defaults || defaults }
+      }
+      return fail(status, data)
+    },
+
+    async getTrackingLedger(projectId: number): Promise<{ ok: true; ledger: ProjectTrackingLedger } | KernelApiError> {
+      const { status, data } = await request('GET', `/kernel/projects/${projectId}/tracking-ledger`)
+      if (status >= 200 && status < 300 && data?.ok && data?.ledger) {
+        return { ok: true, ledger: data.ledger as ProjectTrackingLedger }
+      }
+      return fail(status, data)
+    },
+
+    async saveTrackingLedger(
+      projectId: number,
+      files: Array<{ rel_path: string; content: string }>,
+      note?: string,
+    ): Promise<{ ok: true; jobId: string; savedPaths: string[]; ledger: ProjectTrackingLedger } | KernelApiError> {
+      const { status, data } = await request('PUT', `/kernel/projects/${projectId}/tracking-ledger`, { files, note })
+      if (status >= 200 && status < 300 && data?.ok && data?.ledger) {
+        return {
+          ok: true,
+          jobId: String(data.job_id || ''),
+          savedPaths: Array.isArray(data.saved_paths) ? data.saved_paths : [],
+          ledger: data.ledger as ProjectTrackingLedger,
+        }
+      }
+      return fail(status, data)
+    },
+
+    async getStoryFlow(projectId: number): Promise<{ ok: true; flow: ProjectStoryFlow } | KernelApiError> {
+      const { status, data } = await request('GET', `/kernel/projects/${projectId}/story-flow`)
+      if (status >= 200 && status < 300 && data?.ok && data?.flow) {
+        return { ok: true, flow: data.flow as ProjectStoryFlow }
+      }
+      return fail(status, data)
+    },
+
+    async syncOutlineChapters(projectId: number): Promise<
+      | { ok: true; createdCount: number; totalChapters: number }
+      | KernelApiError
+    > {
+      const { status, data } = await request('POST', `/kernel/projects/${projectId}/sync-outline-chapters`)
+      if (status >= 200 && status < 300 && data?.ok) {
+        return {
+          ok: true,
+          createdCount: Number(data.created_count || 0),
+          totalChapters: Number(data.total_chapters || 0),
+        }
       }
       return fail(status, data)
     },

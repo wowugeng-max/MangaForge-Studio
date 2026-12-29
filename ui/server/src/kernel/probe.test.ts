@@ -84,7 +84,10 @@ describe('kernel probe', () => {
 
   test('handshake times out when the process produces no stdout', async () => {
     const started = Date.now()
-    await expect(defaultRunHandshake('sleep', { timeoutMs: 200, argv: ['sleep', '5'] })).rejects.toThrow(/timeout/)
+    await expect(defaultRunHandshake(process.execPath, {
+      timeoutMs: 200,
+      argv: [process.execPath, '-e', 'await Bun.sleep(5000)'],
+    })).rejects.toThrow(/timeout/)
     expect(Date.now() - started).toBeLessThan(2000)
   })
 })

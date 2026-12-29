@@ -44,15 +44,44 @@ const SURGICAL_HEADER = [
   '',
 ].join('\n')
 
+export function resolveKernelWordBand(briefJson: string): { target: number; min: number; max: number } {
+  let brief: any = {}
+  try { brief = JSON.parse(briefJson || '{}') } catch { brief = {} }
+  const raw = String(brief.length_target || '').trim()
+  const explicit = Number(brief.target_word_count || 0)
+  let target = Number.isFinite(explicit) && explicit >= 800 ? Math.round(explicit) : 0
+  if (!target && raw) {
+    const customMatch = raw.match(/(\d{3,5})\s*字/)
+    if (customMatch) {
+      target = Math.max(800, Number(customMatch[1]))
+    } else if (/word_target_mode\s*=\s*long/i.test(raw)) {
+      target = 4500
+    } else if (/word_target_mode\s*=\s*standard/i.test(raw)) {
+      target = 3000
+    } else if (/word_target_mode\s*=\s*short/i.test(raw)) {
+      target = 2000
+    }
+  }
+  if (!target) {
+    return { target: 2400, min: 2000, max: 2800 }
+  }
+  const min = Math.max(1000, Math.round((target * 0.85) / 50) * 50)
+  const max = Math.max(min + 400, Math.round((target * 1.15) / 50) * 50)
+  return { target, min, max }
+}
+
 export function renderUserBriefMarkdown(briefJson: string): string {
   let brief: any = {}
   try { brief = JSON.parse(briefJson || '{}') } catch { brief = {} }
+  const band = resolveKernelWordBand(briefJson)
   return [
     `# 创作创意`,
     ``,
     `书名方向：${String(brief.title || '（未定）')}`,
-    `题材：${String(brief.genre || '（未定）')}`,
+    `粗略分类标签：${String(brief.genre || '（未定）')}（请按下方创意的核心冲突、金手指爽点与读者期待选最匹配的主流派包，勿机械套标签）`,
+    `目标平台：${String(brief.platform || '番茄（默认按网文快节奏黄金三章处理，若创意明确指定其他平台则以创意为准）')}`,
     `体量：${String(brief.length_target || '（未定）')}`,
+    `单章字数校验区间：${band.min}~${band.max} 汉字（storyctl 校验与提交请统一传 --min-chars ${band.min} --max-chars ${band.max}）`,
     ``,
     `## 创意`,
     ``,
@@ -108,6 +137,48 @@ export async function projectKernelSubject(input: ProjectKernelSubjectInput): Pr
     previousRel = chapterRelPath(Number(previous.chapter_no), String(previous.title || ''))
     writeProjected(projectDir, previousRel, String(previous.chapter_text || ''), files)
   }
+  if (mounts.includes('history_chapters')) {
+    const allChapters = await listNovelChapters(workspace, projectId)
+    const excludedNos = new Set<number>()
+    if (chapter) excludedNos.add(Number(chapter.chapter_no))
+    if (previous) excludedNos.add(Number(previous.chapter_no))
+    if (mounts.includes('continue_window')) {
+      const from = Number(input.verbParams?.from_chapter_no || 0)
+      const count = Number(input.verbParams?.count || 0)
+      if (from >= 1 && count >= 1) {
+        for (const no of writeContinueWindow(from, count)) excludedNos.add(no)
+      }
+    }
+    const maxChapterNo = chapter
+      ? Number(chapter.chapter_no)
+      : mounts.includes('continue_window') && Number(input.verbParams?.from_chapter_no || 0) >= 1
+        ? Number(input.verbParams?.from_chapter_no)
+        : Number.POSITIVE_INFINITY
+    const writtenHistory = allChapters
+      .filter((row: any) => {
+        const no = Number(row.chapter_no)
+        return no < maxChapterNo && !excludedNos.has(no) && chapterTextHasProse(String(row.chapter_text || ''))
+      })
+      .sort((a: any, b: any) => Number(a.chapter_no) - Number(b.chapter_no))
+    if (writtenHistory.length > 0) {
+      const indexLines = [
+        '# 已写历史正文只读索引',
+        '',
+        '本目录仅供按需查阅早期伏笔、人物口吻与细节，禁止修改 `参考/` 下任何文件。',
+        '',
+      ]
+      for (const row of writtenHistory) {
+        const no = Number(row.chapter_no)
+        const title = String(row.title || '')
+        const text = String(row.chapter_text || '')
+        const rel = `参考/已写正文/第${padChapterNo(no)}章_${safeChapterTitle(title)}.md`
+        writeProjected(projectDir, rel, text, files)
+        const summary = String(row.chapter_summary || '').replace(/\s+/g, ' ').trim().slice(0, 80)
+        indexLines.push(`- 第${padChapterNo(no)}章《${title || '未命名'}》（${text.length}字） -> \`${rel}\`${summary ? `：${summary}` : ''}`)
+      }
+      writeProjected(projectDir, '参考/已写正文/INDEX.md', indexLines.join('\n') + '\n', files)
+    }
+  }
   if (mounts.includes('outline')) {
     const outlines = await listNovelOutlines(workspace, projectId)
     const legacyRows: any[] = []
@@ -135,8 +206,17 @@ export async function projectKernelSubject(input: ProjectKernelSubjectInput): Pr
         `冲突：${String(row.conflict || '')}`,
         `章末钩子：${String(row.ending_hook || '')}`,
       ].join('\n')
-      writeProjected(projectDir, `大纲/第${pad}章.md`, chapterCard(chapter), files)
-      if (previous) writeProjected(projectDir, `大纲/第${padChapterNo(Number(previous.chapter_no))}章.md`, chapterCard(previous), files)
+      const canonicalCur = `大纲/细纲_第${pad}章.md`
+      if (!files.includes(canonicalCur)) {
+        writeProjected(projectDir, `大纲/第${pad}章.md`, chapterCard(chapter), files)
+      }
+      if (previous) {
+        const prevPad = padChapterNo(Number(previous.chapter_no))
+        const canonicalPrev = `大纲/细纲_第${prevPad}章.md`
+        if (!files.includes(canonicalPrev)) {
+          writeProjected(projectDir, `大纲/第${prevPad}章.md`, chapterCard(previous), files)
+        }
+      }
     }
   }
   if (mounts.includes('characters')) {
@@ -235,7 +315,10 @@ export async function projectKernelSubject(input: ProjectKernelSubjectInput): Pr
         rels.push(rel)
         titles.push(String(row.title || ''))
         writeProjected(projectDir, rel, '', files)
-        writeProjected(projectDir, `大纲/第${padChapterNo(Number(row.chapter_no))}章.md`, chapterCard(row), files)
+        const canonicalWin = `大纲/细纲_第${padChapterNo(Number(row.chapter_no))}章.md`
+        if (!files.includes(canonicalWin)) {
+          writeProjected(projectDir, `大纲/第${padChapterNo(Number(row.chapter_no))}章.md`, chapterCard(row), files)
+        }
       }
       continueChapterNo = `${from}-${from + count - 1}`
       continueTitle = titles.join('、')
@@ -279,6 +362,7 @@ export async function projectKernelSubject(input: ProjectKernelSubjectInput): Pr
     }
   }
 
+  const wordBand = resolveKernelWordBand(String(input.briefJson || ''))
   const vars: KernelPromptVars = {
     scope_files: continueChapterNo ? continueScope : (chapter ? currentRel : ''),
     chapter_no: continueChapterNo || (chapter ? String(chapter.chapter_no) : ''),
@@ -289,6 +373,8 @@ export async function projectKernelSubject(input: ProjectKernelSubjectInput): Pr
     review_path: reviewPath,
     skill_name: contract.skill_name,
     user_brief_file: userBriefFile,
+    word_target_min: String(wordBand.min),
+    word_target_max: String(wordBand.max),
   }
   return { vars, files }
 }

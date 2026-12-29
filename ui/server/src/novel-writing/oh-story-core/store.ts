@@ -22,6 +22,10 @@ export function ohStoryCoreAgentsDir(workspace: string) {
   return join(ohStoryCoreRoot(workspace), 'agents', 'codex')
 }
 
+export function ohStoryCoreClaudeAgentsDir(workspace: string) {
+  return join(ohStoryCoreRoot(workspace), 'agents', 'claude')
+}
+
 export function ohStoryCoreAgentReferencesDir(workspace: string) {
   return join(ohStoryCoreRoot(workspace), 'agent-references')
 }
@@ -106,8 +110,11 @@ export function hasStoryDeslopScripts(workspace: string): boolean {
 }
 
 export function hasOhStoryReviewerAgents(workspace: string): boolean {
-  const dir = ohStoryCoreAgentsDir(workspace)
-  return OH_STORY_REVIEWER_AGENTS.every((agent) => regularFileSize(join(dir, `${agent}.toml`)) !== null)
+  const codexDir = ohStoryCoreAgentsDir(workspace)
+  const hasCodex = OH_STORY_REVIEWER_AGENTS.every((agent) => regularFileSize(join(codexDir, `${agent}.toml`)) !== null)
+  if (hasCodex) return true
+  const claudeDir = ohStoryCoreClaudeAgentsDir(workspace)
+  return OH_STORY_REVIEWER_AGENTS.every((agent) => regularFileSize(join(claudeDir, `${agent}.md`)) !== null)
 }
 
 export function loadOhStoryCoreSuite(workspace: string): OhStoryCoreSuite | null {

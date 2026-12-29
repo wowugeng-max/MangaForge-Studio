@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Button, Card, Checkbox, Col, Drawer, Input, InputNumber, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Tag, Typography, message } from 'antd'
-import { BookOutlined, CloudUploadOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, FolderOutlined, LinkOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReadOutlined, ReloadOutlined, SearchOutlined, StopOutlined, TagsOutlined } from '@ant-design/icons'
+import { Button, Card, Checkbox, Col, Drawer, Dropdown, Input, InputNumber, Modal, Popconfirm, Progress, Radio, Row, Select, Space, Tag, Typography, message } from 'antd'
+import { BookOutlined, CloudUploadOutlined, DatabaseOutlined, DeleteOutlined, EditOutlined, EyeOutlined, FileTextOutlined, FolderOutlined, LinkOutlined, MoreOutlined, PauseCircleOutlined, PlayCircleOutlined, PlusOutlined, ReadOutlined, ReloadOutlined, SearchOutlined, StopOutlined, TagsOutlined } from '@ant-design/icons'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import apiClient from '../api/client'
 import MemoryPalacePanel from '../components/MemoryPalacePanel'
@@ -248,10 +248,20 @@ navigate,
             </Col>
             <Col>
               <Space>
-                <Button className="novel-studio-page__toolbar-btn" icon={<ReadOutlined />} onClick={handleOpenKnowledge}>知识库</Button>
-                <Button className="novel-studio-page__toolbar-btn" icon={<FileTextOutlined />} onClick={handleOpenSourceCache}>正文缓存</Button>
-                <Button className="novel-studio-page__toolbar-btn" icon={<DatabaseOutlined />} onClick={handleOpenMemoryPalace}>记忆宫殿</Button>
-                <Button className="novel-studio-page__toolbar-btn" icon={<ReloadOutlined />} onClick={loadProjects} loading={loading}>刷新</Button>
+                <Dropdown
+                  trigger={['click']}
+                  menu={{
+                    items: [
+                      { key: 'knowledge', icon: <ReadOutlined />, label: '知识库', onClick: handleOpenKnowledge },
+                      { key: 'sourceCache', icon: <FileTextOutlined />, label: '正文缓存', onClick: handleOpenSourceCache },
+                      { key: 'memoryPalace', icon: <DatabaseOutlined />, label: '记忆宫殿', onClick: handleOpenMemoryPalace },
+                      { type: 'divider' },
+                      { key: 'refresh', icon: <ReloadOutlined />, label: '刷新项目列表', onClick: loadProjects },
+                    ],
+                  }}
+                >
+                  <Button className="novel-studio-page__toolbar-btn" icon={<MoreOutlined />} loading={loading}>工具</Button>
+                </Dropdown>
                 <Button className="novel-studio-page__primary-cta novel-btn-crystal novel-btn-crystal-model" type="primary" icon={<PlusOutlined />} onClick={() => setWizardOpen(true)}>新建小说</Button>
               </Space>
             </Col>

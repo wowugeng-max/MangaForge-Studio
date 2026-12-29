@@ -214,24 +214,27 @@ function createRequestLifecycle(req: any, res: any) {
   }
   const onRequestAborted = () => cancel()
   const onRequestClose = () => {
-    if (req.aborted === true || (req.complete === false && req.readableEnded !== true)) cancel()
+    if (req.aborted === true || (req._body !== true && req.complete === false && req.readableEnded !== true)) cancel()
   }
   const onResponseFinish = () => { responseFinished = true }
   const onResponseClose = () => {
     if (!responseFinished && res.finished !== true && res.writableEnded !== true) cancel()
   }
   // Request cancellation can be acted on only through signals/events this runtime exposes.
-  // Bun's Express compatibility layer may report a normal req close after express.json() has
-  // consumed the complete body, then expose no later peer disconnect. Do not infer cancellation
-  // from req.destroyed or private Bun handles; a no-response client must re-read source authority.
+  // Bun's Express compatibility layer fires req.signal 'abort' and req 'close' once express.json()
+  // finishes reading a complete request body (req._body === true) while the client is still waiting
+  // for the response. Guard against that false positive unless req.aborted or res.destroyed is true.
   const observableUpstreamSignal = req.signal as AbortSignal | undefined
-  const onUpstreamAbort = () => cancel()
+  const onUpstreamAbort = () => {
+    if (req._body === true && req.aborted !== true && res.destroyed !== true) return
+    cancel()
+  }
   req.on?.('aborted', onRequestAborted)
   req.on?.('close', onRequestClose)
   res.on?.('finish', onResponseFinish)
   res.on?.('close', onResponseClose)
   observableUpstreamSignal?.addEventListener?.('abort', onUpstreamAbort, { once: true })
-  if (observableUpstreamSignal?.aborted || req.aborted === true) cancel()
+  if ((observableUpstreamSignal?.aborted && !(req._body === true && req.aborted !== true && res.destroyed !== true)) || req.aborted === true) cancel()
 
   const throwIfAborted = () => {
     if (controller.signal.aborted) throw controller.signal.reason

@@ -1,17 +1,49 @@
 import type { Express } from 'express'
 import { deleteUserKernelContract, loadKernelContracts, saveUserKernelContract } from '../kernel/contracts/store'
 import { loadKernelProbe, runKernelProbe } from '../kernel/probe'
-import { checkKernelBinary, loadKernelRuntime } from '../kernel/runtime'
+import { checkClaudeCodeBinary, checkKernelBinary, loadKernelRuntime } from '../kernel/runtime'
 import { loadVerbDefaults, saveVerbDefaults, validateVerbDefaultsPayload } from '../kernel/verbs/defaults'
 
 export type KernelRoutesDeps = { getWorkspace: () => string }
+
+async function buildKernelRuntimeStatus(workspace: string) {
+  const runtime = loadKernelRuntime(workspace)
+  const [codexBinary, claudeBinary] = await Promise.all([
+    checkKernelBinary(runtime),
+    checkClaudeCodeBinary(runtime),
+  ])
+  const available = codexBinary.ok || claudeBinary.ok
+  const version = codexBinary.ok
+    ? codexBinary.version
+    : claudeBinary.ok
+      ? claudeBinary.version
+      : undefined
+  const activeDrivers = [
+    ...(codexBinary.ok ? ['codex'] : []),
+    ...(claudeBinary.ok ? ['claude-code'] : []),
+  ]
+  return {
+    available,
+    ...(version ? { version } : {}),
+    ...(!available ? { message: [codexBinary.ok ? '' : codexBinary.message, claudeBinary.ok ? '' : claudeBinary.message].filter(Boolean).join('; ') } : {}),
+    supports_chat_wire_api: runtime.supports_chat_wire_api,
+    active_drivers: activeDrivers,
+    drivers: {
+      codex: codexBinary.ok
+        ? { available: true, version: codexBinary.version }
+        : { available: false, message: codexBinary.message },
+      claude_code: claudeBinary.ok
+        ? { available: true, version: claudeBinary.version }
+        : { available: false, message: claudeBinary.message },
+    },
+  }
+}
 
 export function registerKernelRoutes(app: Express, deps: KernelRoutesDeps) {
   app.get('/api/kernel/contracts', async (_req, res) => {
     try {
       const workspace = deps.getWorkspace()
-      const runtime = loadKernelRuntime(workspace)
-      const binary = await checkKernelBinary(runtime)
+      const runtimeStatus = await buildKernelRuntimeStatus(workspace)
       const { contracts, errors } = loadKernelContracts(workspace)
       const probe = loadKernelProbe(workspace)
       const annotate = (view: any) => {
@@ -27,9 +59,7 @@ export function registerKernelRoutes(app: Express, deps: KernelRoutesDeps) {
       }
       res.json({
         ok: true,
-        runtime: binary.ok
-          ? { available: true, version: binary.version, supports_chat_wire_api: runtime.supports_chat_wire_api }
-          : { available: false, message: binary.message, supports_chat_wire_api: runtime.supports_chat_wire_api },
+        runtime: runtimeStatus,
         contracts: contracts.map(({ builtin, implemented, id, label, capability, ...rest }) => annotate({ id, label, capability, builtin, implemented, ...rest })),
         errors,
       })
@@ -71,13 +101,9 @@ export function registerKernelRoutes(app: Express, deps: KernelRoutesDeps) {
 
   app.get('/api/kernel/runtime', async (_req, res) => {
     const workspace = deps.getWorkspace()
-    const runtime = loadKernelRuntime(workspace)
-    const binary = await checkKernelBinary(runtime)
     res.json({
       ok: true,
-      runtime: binary.ok
-        ? { available: true, version: binary.version, supports_chat_wire_api: runtime.supports_chat_wire_api }
-        : { available: false, message: binary.message, supports_chat_wire_api: runtime.supports_chat_wire_api },
+      runtime: await buildKernelRuntimeStatus(workspace),
       probe: loadKernelProbe(workspace),
     })
   })

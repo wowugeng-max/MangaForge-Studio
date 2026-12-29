@@ -155,12 +155,12 @@ export function WorkspaceCenterSecondaryActionMenu({
     <div className="novel-editor-action-popover novel-editor-secondary-actions">
       <div className="novel-editor-action-group novel-editor-action-group-prep">
         <div className="novel-editor-action-group-heading">
-          <Text className="novel-editor-action-group-label">写前准备</Text>
+          <Text className="novel-editor-action-group-label">章节工具</Text>
           {recommendedBadge('prep')}
         </div>
-        <Button size="small" className={commandClass('diagnostics')} loading={diagnosticsLoading} onClick={onOpenGenerationDiagnostics}>诊断</Button>
-        <Button size="small" className={commandClass('scene_cards')} icon={<FileTextOutlined />} loading={generatingSceneCards} onClick={onGenerateSceneCards}>场景卡</Button>
         <Button size="small" className={commandClass(undefined, 'novel-editor-muted-command')} onClick={onEditActiveChapter} icon={<EditOutlined />}>元数据</Button>
+        <Button size="small" className={commandClass('scene_cards', 'novel-editor-muted-command')} icon={<FileTextOutlined />} loading={generatingSceneCards} onClick={onGenerateSceneCards}>场景卡</Button>
+        <Button size="small" className={commandClass('diagnostics', 'novel-editor-muted-command')} loading={diagnosticsLoading} onClick={onOpenGenerationDiagnostics}>诊断</Button>
       </div>
     </div>
   )

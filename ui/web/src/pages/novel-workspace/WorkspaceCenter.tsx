@@ -62,6 +62,7 @@ import { BookSearchModal } from './book-search-modal'
 import { reportChapterId } from './workspace-center-quality-revision-panel'
 import { resolveQualityReportView } from './reference-panel-helpers'
 import { rewriteSelectionBarLabel, shouldShowRewriteSelection, type ChapterRewriteSelection } from './shell/use-chapter-rewrite-job'
+import { StoryFlowLiveStrip } from './StoryFlowLiveStrip'
 import './WorkspaceCenter.css'
 
 const { Title, Text, Paragraph } = Typography
@@ -177,6 +178,8 @@ export function WorkspaceCenter({
   onCancelEditorRevision,
   onRetryEditorRevision,
   onLoadEditorRevisionDiagnostics,
+  selectedModelId,
+  onRefreshProjectModules,
   isImmersiveShell = false,
 }: {
   isEmptyProject: boolean
@@ -211,7 +214,7 @@ export function WorkspaceCenter({
   onOpenReferenceConfig: () => void
   onOpenWritingBibleEditor: () => void
   onGenerateCurrentChapterProse: () => void
-  onWriteContinue?: () => void
+  onWriteContinue?: (count?: number) => void
   onExpandOutline?: () => void
   onCancelContinue?: () => void
   onRepairAndGenerateCurrentChapter: () => void
@@ -279,6 +282,8 @@ export function WorkspaceCenter({
   onCancelEditorRevision?: (runId: number) => void | Promise<unknown>
   onRetryEditorRevision?: (runId: number) => void | Promise<unknown>
   onLoadEditorRevisionDiagnostics?: (runId: number) => Promise<Record<string, unknown>>
+  selectedModelId?: number
+  onRefreshProjectModules?: () => void | Promise<void>
   isImmersiveShell?: boolean
 }) {
   const [editorDisplayPrefs, setEditorDisplayPrefs] = React.useState<EditorDisplayPrefs>(() => loadEditorDisplayPrefs())
@@ -543,10 +548,14 @@ export function WorkspaceCenter({
             tags: [],
           }
     : null
+  const hasKernelOutlineReady = Boolean(
+    activeChapter
+    && (Number(activeChapter.outline_id || 0) > 0 || (outlineCount > 0 && Boolean(String(activeChapter.chapter_goal || activeChapter.chapter_summary || '').trim()))),
+  )
   const chapterWorkflow = buildChapterWorkflowPresenter({
     hasChapter: Boolean(activeChapter),
     hasProse: activeWordCount > 0,
-    materialReady,
+    materialReady: materialReady || hasKernelOutlineReady,
     materialBlockReason: materialRecommendations[0] || '',
     acceptanceStatus: String(chapterAcceptanceDesk?.acceptanceStatus || ''),
     admissionStatus: String((chapterAcceptanceDesk as any)?.admissionStatus || ''),
@@ -796,6 +805,7 @@ export function WorkspaceCenter({
       {isEmptyProject && (
         <WorkspaceCenterEmptyProject
           selectedProject={selectedProject}
+          selectedModelId={selectedModelId}
           incubatingOriginal={incubatingOriginal}
           planning={planning}
           onRunOriginalIncubator={onRunOriginalIncubator}
@@ -804,6 +814,7 @@ export function WorkspaceCenter({
           onOpenWritingBibleEditor={onOpenWritingBibleEditor}
           onCreateOutline={onCreateOutline}
           onCreateChapter={onCreateChapter}
+          onProjectMutated={onRefreshProjectModules}
         />
       )}
 
@@ -821,6 +832,7 @@ export function WorkspaceCenter({
               }
               headerStatus={headerStatus}
               detailsOpen={!writingAuxCollapsed}
+              compactReasonRow={Number(selectedProject?.id || 0) > 0}
               // Immersive shell never renders the inline details track, so hide the toggle there
               // (the aux content stays reachable via the trailing "辅助" Popover).
               onToggleDetails={isImmersiveShell ? undefined : () => setWritingAuxCollapsed(prev => !prev)}
@@ -864,6 +876,7 @@ export function WorkspaceCenter({
                 onSyncStoryState: () => runChapterWorkflowAction('sync_story_state'),
                 onAcceptAndContinue: () => runChapterWorkflowAction('accept_chapter_and_continue'),
                 onWriteContinue: () => runChapterWorkflowAction('write_continue'),
+                onWriteContinueCount: (count: number) => onWriteContinue(count),
                 onExpandOutline: () => runChapterWorkflowAction('expand_outline'),
                 onOpenStoryAssets: () => runChapterWorkflowAction('open_story_assets'),
                 onOpenDiagnostics: () => runChapterWorkflowAction('open_generation_diagnostics'),
@@ -879,7 +892,20 @@ export function WorkspaceCenter({
             )}
           </div>
 
-          {streamingChapterId === activeChapter.id && (
+          {Number(selectedProject?.id || 0) > 0 && (
+            <StoryFlowLiveStrip
+              projectId={Number(selectedProject.id)}
+              activeChapterId={Number(activeChapter?.id || 0) || undefined}
+              selectedModelId={selectedModelId}
+              proseEditorRef={proseEditorRef}
+              isImmersiveShell={isImmersiveShell}
+              onSelectChapter={onSelectWritingQueueChapter}
+              onProjectMutated={onRefreshProjectModules}
+            />
+          )}
+
+          {streamingChapterId === activeChapter.id
+            && (Boolean(streamingText?.trim()) || streamingPercent > 0 || streamingProgress === '生成失败' || Boolean(streamingProgress?.includes('取消'))) && (
             <div className="novel-streaming-progress" style={{ flexShrink: 0, padding: '10px 16px', background: '#f0f7ff', borderBottom: '1px solid #d6e4ff' }}>
               <Space direction="vertical" style={{ width: '100%' }} size={8}>
                 <Space align="center" style={{ width: '100%', justifyContent: 'space-between' }} wrap>

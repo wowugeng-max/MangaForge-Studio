@@ -3,11 +3,13 @@ import { Alert, Button, Card, Space, Tag, Typography } from 'antd'
 import {
   BranchesOutlined,
   CheckCircleOutlined,
+  DownOutlined,
   EditOutlined,
   NodeIndexOutlined,
   PartitionOutlined,
   RocketOutlined,
   SyncOutlined,
+  UpOutlined,
 } from '@ant-design/icons'
 import type { StoryPlanningBoardPanelsProps } from './story-planning-board-types'
 
@@ -38,6 +40,7 @@ export function StoryPlanningExpandFlowCard({
   onAction,
   compact,
 }: StoryPlanningBoardPanelsProps) {
+  const [expanded, setExpanded] = React.useState(false)
   const future10 = model.topStatus.future10Coverage
   const future100 = model.topStatus.future100Coverage
   const currentNo = Number(String(model.topStatus.currentChapterLabel || '').match(/\d+/)?.[0] || 0)
@@ -126,76 +129,100 @@ export function StoryPlanningExpandFlowCard({
   return (
     <Card
       className="novel-outline-expand-flow-card"
-      title="大纲扩写流程"
+      title={(
+        <Space size={8}>
+          <span>大纲扩写流程</span>
+          <Tag bordered={false}>旧版</Tag>
+        </Space>
+      )}
       size="small"
+      styles={{ body: { padding: expanded ? 12 : '6px 12px' } }}
       extra={(
-        <Button
-          size="small"
-          type="primary"
-          disabled={!selectedModelId && recommended.key !== 'enter_chapter_writing' && recommended.key !== 'open_outline_tree' && recommended.key !== 'open_story_assets'}
-          loading={Boolean(loadingKey)}
-          onClick={() => onAction(recommended.key)}
-        >
-          当前建议：{recommended.label}
-        </Button>
+        <Space size={6}>
+          {expanded ? (
+            <Button
+              size="small"
+              type="primary"
+              disabled={!selectedModelId && recommended.key !== 'enter_chapter_writing' && recommended.key !== 'open_outline_tree' && recommended.key !== 'open_story_assets'}
+              loading={Boolean(loadingKey)}
+              onClick={() => onAction(recommended.key)}
+            >
+              当前建议：{recommended.label}
+            </Button>
+          ) : null}
+          <Button
+            size="small"
+            type="text"
+            icon={expanded ? <UpOutlined /> : <DownOutlined />}
+            onClick={() => setExpanded(prev => !prev)}
+          >
+            {expanded ? '收起' : '展开旧版流程'}
+          </Button>
+        </Space>
       )}
     >
-      <Space direction="vertical" size={12} style={{ width: '100%' }}>
-        <Alert
-          type={model.creationPipeline.riskCount > 0 ? 'warning' : 'info'}
-          showIcon
-          message={model.creationPipeline.summary}
-          description={`路径：同步进度 → 未来100骨架 → 未来10章细纲 → 卷规划 → 大纲树核对 → 写作。当前卷：${model.topStatus.currentVolume}；近窗 ${future10.planned}/${future10.required}；远景 ${future100.planned}/${future100.required}。`}
-        />
+      {!expanded ? (
+        <Text type="secondary" style={{ fontSize: 12 }}>
+          旧版分步规划入口（滚动规划 / 未来100章）；推荐使用下方内核「扩纲」直接扩写大纲。
+        </Text>
+      ) : (
+        <Space direction="vertical" size={12} style={{ width: '100%' }}>
+          <Alert
+            type={model.creationPipeline.riskCount > 0 ? 'warning' : 'info'}
+            showIcon
+            message={model.creationPipeline.summary}
+            description={`路径：同步进度 → 未来100骨架 → 未来10章细纲 → 卷规划 → 大纲树核对 → 写作。当前卷：${model.topStatus.currentVolume}；近窗 ${future10.planned}/${future10.required}；远景 ${future100.planned}/${future100.required}。`}
+          />
 
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: compact ? '1fr' : 'repeat(3, minmax(0, 1fr))',
-            gap: 10,
-          }}
-        >
-          {steps.map(step => (
-            <div
-              key={step.key}
-              style={{
-                border: '1px solid #edf0f5',
-                borderRadius: 10,
-                padding: 12,
-                background: step.status === 'done' ? '#f6ffed' : step.status === 'active' || step.primary ? '#fffbe6' : '#fff',
-                display: 'grid',
-                gap: 8,
-              }}
-            >
-              <Space wrap>
-                {statusIcon(step.status)}
-                <Tag color="blue" bordered={false}>步骤 {step.step}</Tag>
-                <Tag color={statusColor(step.status)} bordered={false}>
-                  {step.status === 'done' ? '已具备' : step.status === 'active' ? '待推进' : '可选/待做'}
-                </Tag>
-              </Space>
-              <Text strong>{step.title}</Text>
-              <Text type="secondary" style={{ fontSize: 12 }}>{step.detail}</Text>
-              <Button
-                size="small"
-                type={step.primary || step.actionKey === recommended.key ? 'primary' : 'default'}
-                icon={
-                  step.key === 'sync' ? <SyncOutlined />
-                    : step.key === 'future100' ? <NodeIndexOutlined />
-                      : step.key === 'rolling10' ? <BranchesOutlined />
-                        : step.key === 'write' ? <EditOutlined />
-                          : <PartitionOutlined />
-                }
-                loading={Boolean(step.loadingKey && loadingKey === step.loadingKey)}
-                disabled={Boolean(step.loadingKey) && !selectedModelId}
-                onClick={() => onAction(step.actionKey)}
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: compact ? '1fr' : 'repeat(3, minmax(0, 1fr))',
+              gap: 10,
+            }}
+          >
+            {steps.map(step => (
+              <div
+                key={step.key}
+                style={{
+                  border: '1px solid #edf0f5',
+                  borderRadius: 10,
+                  padding: 12,
+                  background: step.status === 'done' ? '#f6ffed' : step.status === 'active' || step.primary ? '#fffbe6' : '#fff',
+                  display: 'grid',
+                  gap: 8,
+                }}
               >
-                {step.actionLabel}
-              </Button>
-            </div>
-          ))}
-        </div>
-      </Space>
+                <Space wrap>
+                  {statusIcon(step.status)}
+                  <Tag color="blue" bordered={false}>步骤 {step.step}</Tag>
+                  <Tag color={statusColor(step.status)} bordered={false}>
+                    {step.status === 'done' ? '已具备' : step.status === 'active' ? '待推进' : '可选/待做'}
+                  </Tag>
+                </Space>
+                <Text strong>{step.title}</Text>
+                <Text type="secondary" style={{ fontSize: 12 }}>{step.detail}</Text>
+                <Button
+                  size="small"
+                  type={step.primary || step.actionKey === recommended.key ? 'primary' : 'default'}
+                  icon={
+                    step.key === 'sync' ? <SyncOutlined />
+                      : step.key === 'future100' ? <NodeIndexOutlined />
+                        : step.key === 'rolling10' ? <BranchesOutlined />
+                          : step.key === 'write' ? <EditOutlined />
+                            : <PartitionOutlined />
+                  }
+                  loading={Boolean(step.loadingKey && loadingKey === step.loadingKey)}
+                  disabled={Boolean(step.loadingKey) && !selectedModelId}
+                  onClick={() => onAction(step.actionKey)}
+                >
+                  {step.actionLabel}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </Space>
+      )}
     </Card>
   )
 }

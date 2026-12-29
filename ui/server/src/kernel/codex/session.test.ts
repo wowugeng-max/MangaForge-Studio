@@ -59,11 +59,11 @@ describe('codex session', () => {
   test('handshake failure kills the child process', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'sess-cwd-'))
     const dir = mkdtempSync(join(tmpdir(), 'sess-peer-'))
-    const flagPath = join(dir, 'dead.flag')
+    const pidPath = join(dir, 'child.pid')
     const scriptPath = join(dir, 'refuse-init.ts')
     writeFileSync(scriptPath, `
 import { writeFileSync } from 'node:fs'
-process.on('exit', () => writeFileSync(${JSON.stringify(flagPath)}, 'dead'))
+writeFileSync(${JSON.stringify(pidPath)}, String(process.pid))
 process.on('SIGTERM', () => process.exit(0))
 const decoder = new TextDecoder()
 let buffer = ''
@@ -92,11 +92,16 @@ process.stdin.on('data', (chunk: Uint8Array) => {
       expect(String(error.message)).toMatch(/init refused/)
       expect(error.code).toBe('ENGINE_FAILED')
     }
+    const childPid = Number(await Bun.file(pidPath).text())
+    expect(childPid).toBeGreaterThan(0)
+    const isAlive = (pid: number) => {
+      try { process.kill(pid, 0); return true } catch { return false }
+    }
     const deadline = Date.now() + 2000
-    while (!existsSync(flagPath) && Date.now() < deadline) {
+    while (isAlive(childPid) && Date.now() < deadline) {
       await Bun.sleep(50)
     }
-    expect(existsSync(flagPath)).toBe(true)
+    expect(isAlive(childPid)).toBe(false)
   })
 
   test('mid-turn child exit rejects runTurn without waiting idle timeout', async () => {

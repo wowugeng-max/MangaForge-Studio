@@ -1,11 +1,10 @@
 import React from 'react'
-import { Button, Space, Tag, Tooltip, Typography } from 'antd'
+import { Button, Space, Tooltip, Typography } from 'antd'
 import {
-  BookOutlined,
   DownOutlined,
-  EditOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  PlusOutlined,
   RightOutlined,
   UnorderedListOutlined,
 } from '@ant-design/icons'
@@ -27,7 +26,7 @@ export function ChapterDirectorySidebar({
   activeTaskCount,
   onOpenTaskCenter,
   onOpenExportDelivery,
-  onOpenOutlineTree,
+  onOpenOutlineTree: _onOpenOutlineTree,
   onOpenChapterDrawer,
   onCreateChapter,
   onSelectChapter,
@@ -133,32 +132,24 @@ export function ChapterDirectorySidebar({
         )}
 
       <div style={{ padding: '8px 0' }}>
-        <div style={{ padding: '8px 16px 12px', borderBottom: '1px solid #f5f5f5' }}>
-          <Space direction="vertical" size={10} style={{ width: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <Button
-                type="text"
-                size="small"
-                icon={chaptersCollapsed ? <RightOutlined /> : <DownOutlined />}
-                onClick={() => setChaptersCollapsed(prev => !prev)}
-                style={{ padding: 0, height: 24, fontSize: 13, fontWeight: 600 }}
-              >
-                <UnorderedListOutlined /> 章节目录
-              </Button>
-              <Space size={6}>
-                <Tooltip title="弹出查看大纲树">
-                  <Button size="small" onClick={onOpenOutlineTree} icon={<BookOutlined />}>大纲树</Button>
-                </Tooltip>
-                <Button size="small" type="primary" onClick={onOpenChapterDrawer}> 管理</Button>
-              </Space>
-            </div>
-            <Space wrap size={[4, 2]}>
-              <Tag color="blue" bordered={false} style={{ fontSize: 11 }}>章 {chapters.length}</Tag>
-              <Tag color="green" bordered={false} style={{ fontSize: 11 }}>已写 {proseChapterCount}</Tag>
-              <Tag color="orange" bordered={false} style={{ fontSize: 11 }}>未写 {chapters.length - proseChapterCount}</Tag>
+        <div style={{ padding: '6px 14px 10px', borderBottom: '1px solid #f5f5f5' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 4 }}>
+            <Button
+              type="text"
+              size="small"
+              icon={chaptersCollapsed ? <RightOutlined /> : <DownOutlined />}
+              onClick={() => setChaptersCollapsed(prev => !prev)}
+              style={{ padding: 0, height: 24, fontSize: 13, fontWeight: 600 }}
+            >
+              章节目录 ({proseChapterCount}/{chapters.length})
+            </Button>
+            <Space size={2}>
+              <Tooltip title="新增章节">
+                <Button size="small" type="text" icon={<PlusOutlined />} onClick={onCreateChapter} aria-label="新增章节" />
+              </Tooltip>
+              <Button size="small" type="text" onClick={onOpenChapterDrawer}>管理</Button>
             </Space>
-            {!chaptersCollapsed && <Button block icon={<EditOutlined />} onClick={onCreateChapter}>新增章节</Button>}
-          </Space>
+          </div>
         </div>
 
         {chaptersCollapsed ? null : chapters.length === 0 ? (

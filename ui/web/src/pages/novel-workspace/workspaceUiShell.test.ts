@@ -205,7 +205,7 @@ describe('commercial writing workspace UI shell monotest shim', () => {
   })
 
   test('bridges all editor revision task fields from useWorkspaceTasks through the base model', async () => {
-    const source = await Bun.file(new URL('./shell/use-novel-workspace-base-model.tsx', import.meta.url)).text()
+    const source = (await Bun.file(new URL('./shell/use-novel-workspace-base-model.tsx', import.meta.url)).text()).replace(/\r\n/g, '\n')
     const useWorkspaceTasksEnd = source.indexOf('} = useWorkspaceTasks({')
     const useWorkspaceTasksStart = source.lastIndexOf('const {', useWorkspaceTasksEnd)
     const taskBridge = source.slice(useWorkspaceTasksStart, useWorkspaceTasksEnd)

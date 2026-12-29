@@ -3,7 +3,6 @@ import { DownOutlined, MoreOutlined, UpOutlined } from '@ant-design/icons'
 import { Button, Popover, Space, Tag, Tooltip, Typography } from 'antd'
 import {
   buildChapterWorkflowPresenter,
-  chapterWorkflowStepLabels,
   type ChapterWorkflowInput,
   type ChapterWorkflowPresenter,
 } from './chapter-workflow-presenter'
@@ -64,6 +63,7 @@ export type ChapterActionBarHandlers = {
   onSyncStoryState: () => void
   onAcceptAndContinue: () => void
   onWriteContinue: () => void
+  onWriteContinueCount?: (count: number) => void
   onExpandOutline: () => void
   onOpenStoryAssets: () => void
   onOpenDiagnostics: () => void
@@ -81,6 +81,7 @@ export function ChapterActionBar({
   menuExtra,
   trailing,
   detailsOpen = false,
+  compactReasonRow = false,
   onToggleDetails,
   detailsSummary,
   handlers,
@@ -94,15 +95,17 @@ export function ChapterActionBar({
   menuExtra?: React.ReactNode
   trailing?: React.ReactNode
   detailsOpen?: boolean
+  compactReasonRow?: boolean
   onToggleDetails?: () => void
   detailsSummary?: string | string[]
   handlers: ChapterActionBarHandlers
   presenter?: ChapterWorkflowPresenter
 }) {
   const presenter = presenterOverride || buildChapterWorkflowPresenter(input || {})
-  const steps = chapterWorkflowStepLabels()
+  const [moreOpen, setMoreOpen] = React.useState(false)
 
   const run = (key: string) => {
+    setMoreOpen(false)
     switch (key) {
       case 'generate':
         handlers.onGenerate()
@@ -164,6 +167,12 @@ export function ChapterActionBar({
 
   const primaryDanger = presenter.primaryAction.kind === 'danger'
   const summaryItems = normalizeDetailsSummary(detailsSummary)
+  const hideReasonRow = Boolean(
+    compactReasonRow
+    && !detailsOpen
+    && presenter.phase !== 'failed_admission'
+    && presenter.phase !== 'blocked_materials',
+  )
 
   return (
     <div className="chapter-action-bar">
@@ -207,21 +216,50 @@ export function ChapterActionBar({
           </Button>
           <Popover
             trigger="click"
+            open={moreOpen}
+            onOpenChange={setMoreOpen}
             placement="bottomRight"
             overlayClassName="chapter-action-bar-menu-popover"
             content={(
               <div className="chapter-action-bar-menu">
                 <Space direction="vertical" size={6} style={{ width: '100%' }}>
                   {presenter.secondaryActions.map(action => (
-                    <Button
-                      key={`${action.key}-${action.label}`}
-                      block
-                      type={action.kind === 'ghost' ? 'text' : 'default'}
-                      className={crystalClassForAction(String(action.key), action.kind)}
-                      onClick={() => run(action.key)}
-                    >
-                      {action.label}
-                    </Button>
+                    action.key === 'write_continue' ? (
+                      <div key="write_continue-choices" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6, width: '100%' }}>
+                        <Button
+                          block
+                          className={crystalClassForAction('write_continue', action.kind)}
+                          onClick={() => {
+                            setMoreOpen(false)
+                            if (handlers.onWriteContinueCount) handlers.onWriteContinueCount(1)
+                            else handlers.onWriteContinue()
+                          }}
+                        >
+                          续写 1 章
+                        </Button>
+                        <Button
+                          block
+                          className={crystalClassForAction('write_continue', action.kind)}
+                          onClick={() => {
+                            setMoreOpen(false)
+                            if (handlers.onWriteContinueCount) handlers.onWriteContinueCount(2)
+                            else handlers.onWriteContinue()
+                          }}
+                        >
+                          连写 2 章
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        key={`${action.key}-${action.label}`}
+                        block
+                        type={action.kind === 'ghost' ? 'text' : 'default'}
+                        className={crystalClassForAction(String(action.key), action.kind)}
+                        onClick={() => run(action.key)}
+                      >
+                        {action.label}
+                      </Button>
+                    )
                   ))}
                   {menuExtra}
                 </Space>
@@ -230,56 +268,56 @@ export function ChapterActionBar({
           >
             <Button className="novel-editor-more-actions" icon={<MoreOutlined />}>更多</Button>
           </Popover>
+          {hideReasonRow && onToggleDetails ? (
+            <Tooltip title={summaryItems.length ? summaryItems.join(' · ') : presenter.reasonText}>
+              <Button
+                size="small"
+                type="text"
+                icon={<DownOutlined />}
+                onClick={onToggleDetails}
+                aria-expanded={false}
+                aria-label="展开详情"
+              >
+                详情
+              </Button>
+            </Tooltip>
+          ) : null}
           {trailing}
         </div>
       </div>
 
-      <div className="chapter-action-bar-reason-row">
-        <Text type="secondary" className="chapter-action-bar-reason">
-          {presenter.reasonText}
-        </Text>
-        {onToggleDetails ? (
-          <button
-            type="button"
-            className={`chapter-action-bar-details-toggle${detailsOpen ? ' is-open' : ''}`}
-            onClick={onToggleDetails}
-            aria-expanded={detailsOpen}
-            aria-label={detailsOpen ? '收起详情' : '展开详情'}
-          >
-            <span className="chapter-action-bar-details-toggle-label">
-              {detailsOpen ? <UpOutlined /> : <DownOutlined />}
-              <span>{detailsOpen ? '收起详情' : '展开详情'}</span>
-            </span>
-            {!detailsOpen ? (
-              <span className="chapter-action-bar-details-toggle-summary" aria-hidden={summaryItems.length === 0}>
-                {summaryItems.length > 0
-                  ? summaryItems.map(item => (
-                      <span key={item} className="chapter-action-bar-details-chip">{item}</span>
-                    ))
-                  : <span className="chapter-action-bar-details-chip is-muted">查看队列与交稿状态</span>}
-              </span>
-            ) : (
-              <span className="chapter-action-bar-details-toggle-hint">点击收起辅助面板</span>
-            )}
-          </button>
-        ) : null}
-      </div>
-
-      <div className="chapter-action-bar-steps" aria-label="写作闭环进度">
-        {steps.map((label, index) => {
-          const done = presenter.stepsDone[index]
-          const now = presenter.stepIndex === index
-          return (
-            <div
-              key={label}
-              className={`chapter-action-bar-step${done ? ' is-done' : ''}${now ? ' is-now' : ''}`}
-              title={done ? `${label}已完成` : now ? `当前：${label}` : `${label}未完成`}
+      {!hideReasonRow && (
+        <div className="chapter-action-bar-reason-row">
+          <Text type="secondary" className="chapter-action-bar-reason">
+            {presenter.reasonText}
+          </Text>
+          {onToggleDetails ? (
+            <button
+              type="button"
+              className={`chapter-action-bar-details-toggle${detailsOpen ? ' is-open' : ''}`}
+              onClick={onToggleDetails}
+              aria-expanded={detailsOpen}
+              aria-label={detailsOpen ? '收起详情' : '展开详情'}
             >
-              {done ? `✓ ${label}` : label}
-            </div>
-          )
-        })}
-      </div>
+              <span className="chapter-action-bar-details-toggle-label">
+                {detailsOpen ? <UpOutlined /> : <DownOutlined />}
+                <span>{detailsOpen ? '收起详情' : '展开详情'}</span>
+              </span>
+              {!detailsOpen ? (
+                <span className="chapter-action-bar-details-toggle-summary" aria-hidden={summaryItems.length === 0}>
+                  {summaryItems.length > 0
+                    ? summaryItems.map(item => (
+                        <span key={item} className="chapter-action-bar-details-chip">{item}</span>
+                      ))
+                    : <span className="chapter-action-bar-details-chip is-muted">查看队列与交稿状态</span>}
+                </span>
+              ) : (
+                <span className="chapter-action-bar-details-toggle-hint">点击收起辅助面板</span>
+              )}
+            </button>
+          ) : null}
+        </div>
+      )}
     </div>
   )
 }

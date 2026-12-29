@@ -117,46 +117,27 @@ export function NovelWorkspaceTopBar(props: NovelWorkspaceTopBarProps) {
   const activePrimary = primaryTabForArea(workspaceArea as WorkspaceArea)
   const moreMenuItems = [
     {
-      type: 'group' as const,
-      label: '写作工具',
-      children: [
-        {
-          key: 'assistant',
-          icon: <BulbOutlined />,
-          label: '创作参谋',
-          onClick: () => openCreativeAssistant(),
-        },
-      ],
-    },
-    {
-      type: 'group' as const,
-      label: '生产与自动化',
-      children: WORKSPACE_TOOL_MENU_DEFS
-        .filter(item => item.group === '生产与自动化')
-        .map(item => ({
-          key: item.key,
-          icon: toolIcon(item.key),
-          label: item.label,
-          onClick: () => setWorkspaceArea(item.key),
-        })),
-    },
-    {
-      type: 'group' as const,
-      label: '诊断',
-      children: WORKSPACE_TOOL_MENU_DEFS
-        .filter(item => item.group === '诊断')
-        .map(item => ({
-          key: item.key,
-          icon: toolIcon(item.key),
-          label: item.label,
-          onClick: () => setWorkspaceArea(item.key),
-        })),
+      key: 'assistant',
+      icon: <BulbOutlined />,
+      label: '创作参谋',
+      onClick: () => openCreativeAssistant(),
     },
     {
       key: 'projectSettings',
       icon: <SettingOutlined />,
       label: '项目设置',
       onClick: () => setProjectSettingsOpen(true),
+    },
+    {
+      key: 'advancedTools',
+      icon: <ToolOutlined />,
+      label: '高级工具',
+      children: WORKSPACE_TOOL_MENU_DEFS.map(item => ({
+        key: item.key,
+        icon: toolIcon(item.key),
+        label: item.label,
+        onClick: () => setWorkspaceArea(item.key),
+      })),
     },
     { type: 'divider' as const },
     {

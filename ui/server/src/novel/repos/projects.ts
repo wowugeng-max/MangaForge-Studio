@@ -196,6 +196,15 @@ export async function deleteNovelProject(activeWorkspace: string, projectId: num
   return withNovelDbWrite(activeWorkspace, db => {
     const project = db.query('SELECT id FROM projects WHERE id = ? LIMIT 1').get(projectId) as any
     if (!project) return false
+    const hasKernelJobs = Boolean(
+      db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'kernel_jobs' LIMIT 1").get(),
+    )
+    if (hasKernelJobs) {
+      db.query('DELETE FROM kernel_commits WHERE job_id IN (SELECT id FROM kernel_jobs WHERE project_id = ?)').run(projectId)
+      db.query('DELETE FROM kernel_artifacts WHERE candidate_id IN (SELECT id FROM kernel_candidates WHERE job_id IN (SELECT id FROM kernel_jobs WHERE project_id = ?))').run(projectId)
+      db.query('DELETE FROM kernel_candidates WHERE job_id IN (SELECT id FROM kernel_jobs WHERE project_id = ?)').run(projectId)
+      db.query('DELETE FROM kernel_jobs WHERE project_id = ?').run(projectId)
+    }
     db.query('DELETE FROM chapter_setting_usage WHERE project_id = ?').run(projectId)
     db.query('DELETE FROM setting_entities WHERE project_id = ?').run(projectId)
     db.query('DELETE FROM reviews WHERE project_id = ?').run(projectId)

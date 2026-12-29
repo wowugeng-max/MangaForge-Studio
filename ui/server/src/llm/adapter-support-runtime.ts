@@ -87,6 +87,8 @@ function parseResponsesEventStreamText(text: string) {
     const chunk = tryParseJson(payload)
     if (!chunk) continue
     if (typeof chunk.delta === 'string') content += chunk.delta
+    if (typeof chunk.delta?.text === 'string') content += chunk.delta.text
+    if (chunk.type === 'content_block_start' && typeof chunk.content_block?.text === 'string') content += chunk.content_block.text
     if (typeof chunk.text === 'string' && !String(chunk.type || '').includes('.done')) content += chunk.text
     const choice = Array.isArray(chunk.choices) ? chunk.choices[0] : null
     if (typeof choice?.delta?.content === 'string') content += choice.delta.content

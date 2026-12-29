@@ -6,6 +6,7 @@ import { registerNovelChapterContextRoutes } from './novel-chapter-context-route
 import { registerNovelCommercialOpsRoutes } from './novel-commercial-ops-routes'
 import { registerNovelCreativeAssistRoutes } from './novel-creative-assist-routes'
 import { registerNovelCoreRoutes } from './novel-core-routes'
+import { registerNovelQuickPolishRoutes } from './novel-quick-polish-route'
 import { createNovelDashboardService } from './novel-dashboard-service'
 import { registerNovelEditorRoutes } from './novel-editor-routes'
 import { registerNovelGenerationRoutes } from './novel-generation-routes'
@@ -33,6 +34,7 @@ import { createChapterAuthorityFence } from '../novel-writing-service/generation
 
 export function registerNovelRoutes(app: Express, getWorkspace: () => string, options: { mcpRuntime?: McpRuntime } = {}) {
   registerNovelCoreRoutes(app, getWorkspace)
+  registerNovelQuickPolishRoutes(app, { getWorkspace })
   registerNovelModuleRoutes(app)
   registerNovelMemoryRoutes(app)
 

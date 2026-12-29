@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun \"/Users/ruiyaosong/MangaForge-Studio/ui/server/src/index.ts\"",
-    "build": "bun build src/index.ts --target=bun --outfile=/private/tmp/mangaforge-server-check.js",
+    "dev": "bun src/index.ts",
+    "build": "bun build src/index.ts --target=bun --outdir=.build-check",
     "check": "bun run build",
     "smoke:buda:independent-stage-sessions": "node ../../scripts/check-buda-chapter-task-session.mjs",
     "smoke:buda:chapter-source": "node ../../scripts/check-buda-chapter-task-session.mjs",

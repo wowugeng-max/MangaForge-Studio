@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Space, Typography } from 'antd'
+import { Button, Space, Tag, Typography } from 'antd'
 import type { KernelJobDetail } from '../../kernel/jobs/types'
 
 const { Text } = Typography
@@ -7,6 +7,22 @@ const { Text } = Typography
 export type KernelCandidatePreview = {
   content: string
   truncated: boolean
+}
+
+function parseCandidateMeta(raw?: string): { driver?: string; model_name?: string; provider_id?: string } {
+  if (!raw) return {}
+  try {
+    const parsed = JSON.parse(raw)
+    return parsed && typeof parsed === 'object' ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function driverBadge(driver?: string) {
+  if (driver === 'claude-code') return <Tag color="purple">Claude Code</Tag>
+  if (driver === 'codex') return <Tag color="geekblue">Codex</Tag>
+  return null
 }
 
 export function KernelCandidateCompare({
@@ -28,15 +44,17 @@ export function KernelCandidateCompare({
 
   return (
     <div className="novel-kernel-candidate-compare">
-      <Text strong>选择要采纳的候选</Text>
+      <Text strong>选择要采纳的候选（共 {candidates.length} 份）</Text>
       {candidates.map((candidate) => {
         const succeeded = candidate.status === 'succeeded'
         const excerpt = String(candidate.last_message_excerpt || '').slice(0, 200)
         const candidateArtifacts = artifacts.filter(item => item.candidate_id === candidate.id)
+        const meta = parseCandidateMeta(candidate.metadata)
+        const primaryProse = candidateArtifacts.find(item => item.artifact_kind === 'chapter_text')
         const expanded = openId === candidate.id
         return (
           <div key={candidate.id} className="novel-kernel-candidate-row" style={{ marginTop: 8, padding: 8, border: '1px solid var(--ant-color-border, #d9d9d9)', borderRadius: 6 }}>
-            <Space wrap size={[8, 8]} align="start">
+            <Space wrap size={[8, 8]} align="center">
               <Button
                 type="link"
                 size="small"
@@ -44,8 +62,14 @@ export function KernelCandidateCompare({
               >
                 {candidate.contract_id}
               </Button>
+              {driverBadge(meta.driver)}
+              {meta.model_name ? <Tag>{meta.model_name}</Tag> : null}
+              {primaryProse?.byte_size ? <Text type="secondary">{Math.round(primaryProse.byte_size / 3)} 字左右</Text> : null}
               <Text type="secondary">{candidate.status}</Text>
               {candidate.error_code ? <Text type="danger">{candidate.error_code}</Text> : null}
+              {primaryProse ? (
+                <Button size="small" onClick={() => onPreview(primaryProse.id)}>预览正文</Button>
+              ) : null}
               {succeeded ? (
                 <Button
                   size="small"
@@ -81,7 +105,7 @@ export function KernelCandidateCompare({
       {preview ? (
         <div className="novel-kernel-candidate-preview" style={{ marginTop: 12 }}>
           {preview.truncated ? <Text type="secondary">预览已截断（256KiB）</Text> : null}
-          <pre style={{ maxHeight: 240, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{preview.content}</pre>
+          <pre style={{ maxHeight: 320, overflow: 'auto', whiteSpace: 'pre-wrap' }}>{preview.content}</pre>
         </div>
       ) : null}
     </div>

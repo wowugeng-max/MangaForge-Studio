@@ -142,6 +142,24 @@ export const PRESET_PROVIDERS = [
     },
   },
   {
+    label: 'Claude Code（本机 CLI 登录态）',
+    color: 'magenta',
+    data: {
+      id: 'claude-code-local',
+      display_name: 'Claude Code (本机 CLI)',
+      api_format: 'claude_code',
+      auth_type: 'cli_login',
+      response_mode: 'stream',
+      service_type: 'llm',
+      default_base_url: '',
+      supported_modalities: ['chat', 'vision'],
+      is_active: true,
+      endpoints: {
+        messages: '/messages',
+      },
+    },
+  },
+  {
     label: 'OpenAI 官方',
     color: 'green',
     data: {
@@ -355,6 +373,13 @@ export default function ProviderManager() {
           <Title level={5} style={{ marginBottom: 16 }}>协议与全局网关</Title>
           <Form.Item name="service_type" label="核心服务驱动类型" rules={[{ required: true, message: '必须指定算力类型' }]}><Radio.Group optionType="button" buttonStyle="solid"><Radio value="llm">🤖 AI 大语言/多模态模型</Radio><Radio value="comfyui">🚀 物理算力引擎 (ComfyUI)</Radio></Radio.Group></Form.Item>
           <Form.Item name="api_format" label="通信协议规范"><Select style={{ width: '100%' }}><Select.Option value="openai_compatible">OpenAI 标准兼容 (V1)</Select.Option><Select.Option value="codex_responses">Codex / OpenAI Responses</Select.Option><Select.Option value="claude_code">Claude Code / Anthropic Messages</Select.Option><Select.Option value="gemini_native">Google Gemini 原生</Select.Option></Select></Form.Item>
+          <Form.Item name="auth_type" label="认证方式" extra="本机已登录 Claude Code CLI（订阅/OAuth）可直接选 cli_login，无需填 API Key。">
+            <Select style={{ width: '100%' }}>
+              <Select.Option value="Bearer">Bearer Token（标准/中转）</Select.Option>
+              <Select.Option value="x-api-key">x-api-key（Anthropic 官方 API Key）</Select.Option>
+              <Select.Option value="cli_login">本机 CLI 登录态（cli_login，免 Key）</Select.Option>
+            </Select>
+          </Form.Item>
           <Form.Item name="response_mode" label="响应返回模式" extra="流式可绕开部分网关的长请求超时；非流式适合短任务或不支持 stream 的厂商。">
             <Radio.Group optionType="button" buttonStyle="solid">
               <Radio value="auto">自动</Radio>

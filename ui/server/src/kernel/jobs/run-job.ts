@@ -1,4 +1,5 @@
 // ui/server/src/kernel/jobs/run-job.ts
+import { readKeys } from '../../key-store'
 import { readModels } from '../../model-store'
 import { readProviders } from '../../provider-store'
 import { loadOhStoryCoreSuite } from '../../novel-writing/oh-story-core/store'
@@ -8,9 +9,11 @@ import { WRITING_SKILL_IDS } from '../../novel-writing/writing-skills/types'
 import { parseAdaptPackParams } from './adapt-pack-params'
 import { chapterHasMatchingOutline, chapterTextHasProse } from './write-chapter-precheck'
 import { parseWriteContinueParams, writeContinueWindow } from './write-continue-params'
+import { buildClaudeCodeEnv } from '../claude/env'
+import { runClaudeKernelCandidate } from '../claude/run-candidate'
+import { extractAnySpawnEvidence } from '../claude/spawn-evidence'
 import { readKernelEvents } from '../codex/events'
 import { runKernelCandidate } from '../codex/run-candidate'
-import { extractSpawnEvidence } from '../codex/spawn-evidence'
 import { loadKernelContracts, type KernelContractView } from '../contracts/store'
 import { kernelJobDir } from '../paths'
 import { collapseAdaptPackArtifacts } from '../projection/collapse-adapt-pack'
@@ -18,13 +21,14 @@ import { collapseContinueChapterArtifacts } from '../projection/collapse-continu
 import { collapseRewriteChapterArtifacts } from '../projection/collapse-rewrite-chapter'
 import { chapterRelPath } from '../projection/naming'
 import { buildCodexConfigToml } from '../providers/translate'
-import { checkKernelBinary, loadKernelRuntime } from '../runtime'
+import { checkDriverBinary, loadKernelRuntime, resolveKernelDriverForProvider, type KernelDriverId } from '../runtime'
 import { loadVerbDefaults } from '../verbs/defaults'
 import { resolveContractVerb } from '../verbs/infer'
 import { getVerbTemplate } from '../verbs/registry'
 import { commitKernelCandidate } from './commit'
 import { trackingChapterNos as chapterNosForTracking } from './chapter-tracking'
 import { runPostHarvestGates } from './gates'
+import { extractKernelLiveActivity } from './live-activity'
 import {
   getKernelJobDetail, hasActiveKernelJob, insertKernelCandidate, insertKernelJob, listKernelJobs,
   listKernelJobsByStatuses, updateKernelCandidate, updateKernelJob,
@@ -35,11 +39,19 @@ import { join } from 'node:path'
 
 export type CreateKernelJobBody = {
   project_id: number; subject_type: string; subject_id: number
-  contract_ids?: string[]; model_id: number; title?: string
+  contract_ids?: string[]; model_id: number; candidate_model_ids?: number[]; title?: string
   verb?: string
   verb_params?: Record<string, unknown>
   subject_key?: string
   user_brief?: { title?: string; genre?: string; idea?: string; length_target?: string; constraints?: string }
+}
+
+export type ResolvedKernelCandidateSpec = {
+  contract: KernelContractView
+  modelId: number
+  modelName: string
+  providerId: string
+  driver: KernelDriverId
 }
 export type CreateKernelJobError = { ok: false; status: 400 | 409 | 503; code: string; message: string }
 
@@ -58,11 +70,7 @@ const liveJobs = new Map<string, LiveJobState>()
 
 export async function validateCreateKernelJob(
   ws: string, body: CreateKernelJobBody, opts: { skipRuntimeCheck?: boolean } = {},
-): Promise<{ ok: true; contracts: KernelContractView[]; providerId: string; verb: string; briefJson: string; subjectType: 'chapter' | 'project' | 'pack'; verbParamsJson: string; subjectKey: string } | CreateKernelJobError> {
-  if (!opts.skipRuntimeCheck) {
-    const binary = await checkKernelBinary(loadKernelRuntime(ws))
-    if (!binary.ok) return { ok: false, status: 503, code: 'KERNEL_RUNTIME_UNAVAILABLE', message: binary.message }
-  }
+): Promise<{ ok: true; contracts: KernelContractView[]; candidateSpecs: ResolvedKernelCandidateSpec[]; providerId: string; driver: KernelDriverId; verb: string; briefJson: string; subjectType: 'chapter' | 'project' | 'pack'; verbParamsJson: string; subjectKey: string } | CreateKernelJobError> {
   const { contracts } = loadKernelContracts(ws)
   const ids = Array.isArray(body.contract_ids) && body.contract_ids.length
     ? body.contract_ids
@@ -205,16 +213,80 @@ export async function validateCreateKernelJob(
   if (hasActiveKernelJob(ws, dedupe)) {
     return { ok: false, status: 409, code: 'PROJECT_JOB_RUNNING', message: '同项目同动词任务未结束' }
   }
-  const model = (await readModels(ws)).find(m => Number(m.id) === Number(body.model_id))
-  if (!model) return { ok: false, status: 400, code: 'CONTRACT_INVALID', message: `model ${body.model_id} not found` }
-  const provider = (await readProviders(ws)).find(p => String(p.id) === String(model.provider))
-  if (!provider) return { ok: false, status: 400, code: 'PROVIDER_TRANSLATE_FAILED', message: `provider ${model.provider} not found` }
-  const translated = buildCodexConfigToml({
-    provider: provider as any, model: { model_name: String(model.model_name || '') }, agents: [],
-    supportsChatWireApi: loadKernelRuntime(ws).supports_chat_wire_api,
-  })
-  if (!translated.ok) return { ok: false, status: 400, code: 'PROVIDER_TRANSLATE_FAILED', message: translated.message }
-  return { ok: true, contracts: selected, providerId: String(provider.id), verb, briefJson, subjectType: template.subject_type, verbParamsJson, subjectKey }
+  const explicitModelIds = Array.isArray(body.candidate_model_ids) && body.candidate_model_ids.length > 0
+    ? body.candidate_model_ids.map(id => Number(id))
+    : null
+  if (explicitModelIds && explicitModelIds.length > 8) {
+    return { ok: false, status: 400, code: 'CONTRACT_INVALID', message: 'candidate_model_ids 需要 1..8 个' }
+  }
+  const paired: Array<{ contract: KernelContractView; modelId: number }> = []
+  if (explicitModelIds) {
+    if (selected.length === 1) {
+      for (const modelId of explicitModelIds) paired.push({ contract: selected[0], modelId })
+    } else if (selected.length === explicitModelIds.length) {
+      for (let i = 0; i < selected.length; i += 1) paired.push({ contract: selected[i], modelId: explicitModelIds[i] })
+    } else {
+      return { ok: false, status: 400, code: 'CONTRACT_INVALID', message: 'candidate_model_ids 数量必须为 1 个合同展开或与 contract_ids 相等' }
+    }
+  } else {
+    for (const contract of selected) paired.push({ contract, modelId: Number(body.model_id) })
+  }
+
+  const allModels = await readModels(ws)
+  const allProviders = await readProviders(ws)
+  const allKeys = await readKeys(ws)
+  const runtime = loadKernelRuntime(ws)
+  const checkedDrivers = new Set<KernelDriverId>()
+  const candidateSpecs: ResolvedKernelCandidateSpec[] = []
+
+  for (const item of paired) {
+    const model = allModels.find(m => Number(m.id) === Number(item.modelId))
+    if (!model) return { ok: false, status: 400, code: 'CONTRACT_INVALID', message: `model ${item.modelId} not found` }
+    const provider = allProviders.find(p => String(p.id) === String(model.provider))
+    if (!provider) return { ok: false, status: 400, code: 'PROVIDER_TRANSLATE_FAILED', message: `provider ${model.provider} not found` }
+    const resolvedDriver = resolveKernelDriverForProvider(provider as any, runtime.supports_chat_wire_api)
+    if (!resolvedDriver.ok) return { ok: false, status: 400, code: resolvedDriver.error_code, message: resolvedDriver.message }
+    if (!opts.skipRuntimeCheck && !checkedDrivers.has(resolvedDriver.driver)) {
+      const binary = await checkDriverBinary(resolvedDriver.driver, runtime)
+      if (!binary.ok) return { ok: false, status: 503, code: 'KERNEL_RUNTIME_UNAVAILABLE', message: binary.message }
+      checkedDrivers.add(resolvedDriver.driver)
+    }
+    if (resolvedDriver.driver === 'claude-code') {
+      const key = allKeys.find(k => Number(k.id) === Number((model as any).api_key_id))
+      const envPlan = buildClaudeCodeEnv({
+        provider: provider as any,
+        model: { model_name: String(model.model_name || '') },
+        apiKey: key?.key,
+      })
+      if (!envPlan.ok) return { ok: false, status: 400, code: envPlan.error_code, message: envPlan.message }
+    } else {
+      const translated = buildCodexConfigToml({
+        provider: provider as any, model: { model_name: String(model.model_name || '') }, agents: [],
+        supportsChatWireApi: runtime.supports_chat_wire_api,
+      })
+      if (!translated.ok) return { ok: false, status: 400, code: 'PROVIDER_TRANSLATE_FAILED', message: translated.message }
+    }
+    candidateSpecs.push({
+      contract: item.contract,
+      modelId: Number(model.id),
+      modelName: String((model as any).display_name || model.model_name || model.id),
+      providerId: String(provider.id),
+      driver: resolvedDriver.driver,
+    })
+  }
+  const primary = candidateSpecs[0]
+  return {
+    ok: true,
+    contracts: candidateSpecs.map(s => s.contract),
+    candidateSpecs,
+    providerId: primary.providerId,
+    driver: primary.driver,
+    verb,
+    briefJson,
+    subjectType: template.subject_type,
+    verbParamsJson,
+    subjectKey,
+  }
 }
 
 export async function createAndRunKernelJob(
@@ -237,24 +309,26 @@ export async function createAndRunKernelJob(
     verb: validated.verb, verb_params: validated.verbParamsJson, subject_key: validated.subjectType === 'pack' ? validated.subjectKey : '', brief_json: validated.briefJson,
   })
   const candidateIds: string[] = []
-  for (const contract of validated.contracts) {
+  for (const spec of validated.candidateSpecs) {
     const candidateId = `cand-${crypto.randomUUID()}`
     candidateIds.push(candidateId)
     insertKernelCandidate(ws, {
-      id: candidateId, job_id: jobId, contract_id: contract.id, pack_id: contract.pack_id,
-      pack_revision: packRevision, skill_name: contract.skill_name, status: 'queued',
+      id: candidateId, job_id: jobId, contract_id: spec.contract.id, pack_id: spec.contract.pack_id,
+      pack_revision: packRevision, skill_name: spec.contract.skill_name, status: 'queued',
     })
   }
   const live: LiveJobState = { phases: new Map(), candidateDirs: new Map(), cancelled: false, closeSessions: new Map() }
   liveJobs.set(jobId, live)
 
-  const runner = opts.candidateRunner || runKernelCandidate
   const done = (async () => {
     try {
       updateKernelJob(ws, jobId, { status: 'running' })
       const runOne = async (index: number) => {
-        const contract = validated.contracts[index]
+        const spec = validated.candidateSpecs[index]
+        const contract = spec.contract
         const candidateId = candidateIds[index]
+        const runner = opts.candidateRunner
+          || (spec.driver === 'claude-code' ? runClaudeKernelCandidate : runKernelCandidate)
         if (live.cancelled) return
         const candidateJobId = `${jobId}/candidates/${candidateId}`
         live.candidateDirs.set(candidateId, kernelJobDir(ws, candidateJobId))
@@ -264,7 +338,7 @@ export async function createAndRunKernelJob(
           try {
             result = await runner({
               workspace: ws, projectId: body.project_id, chapterId: body.subject_id,
-              contract, modelId: body.model_id, jobId: candidateJobId,
+              contract, modelId: spec.modelId, jobId: candidateJobId,
               subjectType: validated.subjectType, briefJson: validated.briefJson,
               verbParams: JSON.parse(validated.verbParamsJson || '{}'),
               sessionArgv: opts.engineArgv, sessionExtraEnv: opts.engineEnv,
@@ -288,7 +362,22 @@ export async function createAndRunKernelJob(
           if (!result.ok) {
             const packMissingOutputs = validated.verb === 'adapt_pack' && result.error_code === 'OUTPUT_MISSING'
             if (!packMissingOutputs) {
-              updateKernelCandidate(ws, candidateId, { status: 'failed', error_code: result.error_code, finished_at: now })
+              updateKernelCandidate(ws, candidateId, {
+                status: 'failed',
+                error_code: result.error_code,
+                thread_id: result.threadId || '',
+                turn_id: result.turnId || '',
+                last_message_excerpt: String(result.lastMessage || result.message || '').slice(0, 500),
+                metadata: JSON.stringify({
+                  driver: spec.driver,
+                  model_id: spec.modelId,
+                  model_name: spec.modelName,
+                  provider_id: spec.providerId,
+                  error_message: String(result.message || '').slice(0, 500),
+                  spawn_evidence: result.spawnEvidence || { subagent_threads: [], agent_hints: [] },
+                }),
+                finished_at: now,
+              })
               return
             }
           }
@@ -387,6 +476,10 @@ export async function createAndRunKernelJob(
             last_message_excerpt: String(harvestedLast || '').slice(0, 500),
             gate_results: JSON.stringify(gate.results),
             metadata: JSON.stringify({
+              driver: spec.driver,
+              model_id: spec.modelId,
+              model_name: spec.modelName,
+              provider_id: spec.providerId,
               spawn_evidence: harvestedSpawn,
               ...(validated.verb === 'adapt_pack' ? { adapt_unsatisfied: adaptUnsatisfied } : {}),
             }),
@@ -415,7 +508,14 @@ export async function createAndRunKernelJob(
       const succeededContract = validated.contracts.find(c => c.id === succeeded[0]?.contract_id)
       if (succeeded.length === 0) {
         const first = detail.candidates.find(c => c.error_code)
-        updateKernelJob(ws, jobId, { status: 'failed', finished_at: now, error_code: first?.error_code || 'OUTPUT_MISSING' })
+        let firstErrMsg = ''
+        try { firstErrMsg = String(JSON.parse(first?.metadata || '{}')?.error_message || '') } catch { firstErrMsg = '' }
+        updateKernelJob(ws, jobId, {
+          status: 'failed',
+          finished_at: now,
+          error_code: first?.error_code || 'OUTPUT_MISSING',
+          error_message: firstErrMsg || String(first?.last_message_excerpt || '').slice(0, 300),
+        })
       } else if (succeeded.length === 1 && succeededContract?.commit.mode === 'auto_if_single') {
         live.phases.set(succeeded[0].id, 'committing')
         if (live.cancelled) return
@@ -506,14 +606,12 @@ export function getKernelJobProgress(ws: string, jobId: string) {
   const phase = terminal
     ? detail.job.status
     : (live?.phases.get(candidateId) || (live ? 'running' : detail.job.status))
-  let hint = ''
-  if (live) {
-    const dir = live.candidateDirs.get(candidateId)
-    if (dir) {
-      const hints = extractSpawnEvidence(readKernelEvents(dir)).agent_hints
-      hint = hints[hints.length - 1] || ''
-    }
-  }
+  const candidateDir = live?.candidateDirs.get(candidateId)
+    || (candidateId ? kernelJobDir(ws, `${jobId}/candidates/${candidateId}`) : '')
+  const events = candidateDir ? readKernelEvents(candidateDir) : []
+  const activity = events.length ? extractKernelLiveActivity(events) : null
+  const hints = events.length ? extractAnySpawnEvidence(events).agent_hints : []
+  const hint = hints[hints.length - 1] || activity?.current_step || ''
   return {
     job_id: jobId,
     candidate_id: candidateId,
@@ -521,6 +619,8 @@ export function getKernelJobProgress(ws: string, jobId: string) {
     elapsed_ms: Math.max(0, Date.now() - new Date(detail.job.created_at + 'Z').getTime()) || 0,
     hint,
     error_code: detail.job.error_code || '',
+    error_message: detail.job.error_message || '',
+    activity,
   }
 }
 

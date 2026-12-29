@@ -4,11 +4,19 @@ import { ohStoryChapterTextHash } from '../../novel-writing/oh-story-core/chapte
 import { loadKernelContracts, saveUserKernelContract } from '../contracts/store'
 import { openKernelDb } from '../db'
 import {
-  ensureEmptyChapterRow, firstHeadingOf, parseChapterNoFromRelPath, upsertCharacterSheet, upsertOutlineDoc, upsertWorldDoc,
+  ensureEmptyChapterRow, firstHeadingOf, parseChapterNoFromRelPath, splitBundledChapterOutlines, upsertCharacterSheet, upsertOutlineDoc, upsertWorldDoc,
 } from './domain-upsert'
 import { trackingChapterNos as chapterNosForTracking } from './chapter-tracking'
 import { runPostHarvestGates } from './gates'
 import { getKernelJobDetail, insertKernelCommit, updateKernelCandidate, updateKernelJob } from './repo'
+
+function stripLeadingChapterHeading(text: string, chapterNo: number): string {
+  if (!chapterNo || chapterNo < 1) return text
+  const match = text.match(/^\s*#{1,3}\s*第\s*0*(\d+)\s*章[^\r\n]*\r?\n+/)
+  if (!match || Number(match[1]) !== chapterNo) return text
+  const stripped = text.slice(match[0].length)
+  return stripped.trim() ? stripped : text
+}
 
 function readVaultText(artifact: { vault_path?: string; copied_path?: string }): string {
   const path = artifact.vault_path || artifact.copied_path || ''
@@ -110,7 +118,7 @@ export async function commitKernelCandidate(ws: string, jobId: string, candidate
   }
 
   const commits: Array<{ domain_table: string; domain_row_id: number }> = []
-  const outlineRows: Array<{ outlineId: number; chapterNo: number | null; title: string }> = []
+  const outlineRows: Array<{ outlineId: number; chapterNo: number | null; title: string; outlineText?: string }> = []
 
   // reviews / chapter rewrites use novel APIs on a separate connection; do them
   // before BEGIN so they cannot deadlock against an IMMEDIATE lock.
@@ -135,17 +143,22 @@ export async function commitKernelCandidate(ws: string, jobId: string, candidate
         })
         commits.push({ domain_table: 'reviews', domain_row_id: Number(saved.id) })
       } else if (output.binding === 'chapters.rewrite') {
+        const shouldStripHeading = ['write_chapter', 'rewrite_chapter', 'write_continue'].includes(detail.job.verb)
         if (detail.job.verb === 'write_continue') {
           const no = parseChapterNoFromRelPath(String(artifact.rel_path))
           const chapters = await listNovelChapters(ws, detail.job.project_id)
           const row = chapters.find((item: any) => Number(item.chapter_no) === no)
           if (!row) return { ok: false, status: 500, code: 'CHAPTER_NOT_FOUND', message: `找不到第 ${no} 章` }
-          await updateNovelChapter(ws, row.id, { chapter_text: text }, {
+          const cleanText = shouldStripHeading && no ? stripLeadingChapterHeading(text, no) : text
+          await updateNovelChapter(ws, row.id, { chapter_text: cleanText }, {
             versionSource: String(contract.commit.source || 'kernel_rewrite') as any,
           })
           commits.push({ domain_table: 'chapters', domain_row_id: Number(row.id) })
         } else {
-          await updateNovelChapter(ws, chapterId, { chapter_text: text }, {
+          const cleanText = shouldStripHeading && chapter?.chapter_no
+            ? stripLeadingChapterHeading(text, Number(chapter.chapter_no))
+            : text
+          await updateNovelChapter(ws, chapterId, { chapter_text: cleanText }, {
             versionSource: String(contract.commit.source || 'kernel_rewrite') as any,
           })
           commits.push({ domain_table: 'chapters', domain_row_id: chapterId })
@@ -169,16 +182,25 @@ export async function commitKernelCandidate(ws: string, jobId: string, candidate
             const id = upsertCharacterSheet(ws, detail.job.project_id, String(artifact.rel_path), text, db)
             commits.push({ domain_table: 'characters', domain_row_id: id })
           } else if (output.binding === 'outlines.upsert') {
-            const row = upsertOutlineDoc(ws, detail.job.project_id, String(artifact.rel_path), text, db)
-            outlineRows.push({ ...row, title: firstHeadingOf(text) })
-            commits.push({ domain_table: 'outlines', domain_row_id: row.outlineId })
+            const bundled = splitBundledChapterOutlines(String(artifact.rel_path), text)
+            if (bundled.length > 0) {
+              for (const section of bundled) {
+                const row = upsertOutlineDoc(ws, detail.job.project_id, section.relPath, section.text, db)
+                outlineRows.push({ ...row, chapterNo: section.chapterNo, title: section.title, outlineText: section.text })
+                commits.push({ domain_table: 'outlines', domain_row_id: row.outlineId })
+              }
+            } else {
+              const row = upsertOutlineDoc(ws, detail.job.project_id, String(artifact.rel_path), text, db)
+              outlineRows.push({ ...row, title: firstHeadingOf(text), outlineText: text })
+              commits.push({ domain_table: 'outlines', domain_row_id: row.outlineId })
+            }
           }
         }
       }
       if (detail.job.verb === 'open_book') {
         for (const row of outlineRows) {
           if (row.chapterNo === null) continue
-          const chapterId2 = ensureEmptyChapterRow(ws, detail.job.project_id, row.chapterNo, row.title, row.outlineId, db)
+          const chapterId2 = ensureEmptyChapterRow(ws, detail.job.project_id, row.chapterNo, row.title, row.outlineId, db, row.outlineText || '')
           if (chapterId2) commits.push({ domain_table: 'chapters', domain_row_id: chapterId2 })
         }
       }

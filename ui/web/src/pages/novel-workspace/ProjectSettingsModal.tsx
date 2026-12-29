@@ -4,6 +4,7 @@ import apiClient from '../../api/client'
 import { axiosKernelRequest, createKernelJobApi } from '../../kernel/jobs/client'
 import type { KernelContractListItem } from '../../kernel/jobs/types'
 import { McpGenerationSourcePanel } from './McpGenerationSourcePanel'
+import { SkillUpdatePanel } from './SkillUpdatePanel'
 import { ChapterGenerationSourceControl } from './ChapterGenerationSourceControl'
 import type {
   ChapterSourceAuthorityState,
@@ -459,6 +460,8 @@ export function ProjectSettingsModal({
           只控制修订后当前章故事状态同步的单次模型输出预算，不控制正文长度，也不会扩展到全部章节。
         </Text>
       </Space>
+      <Divider />
+      <SkillUpdatePanel open={open} onUpdated={() => void refreshWritingSkillCatalog()} />
       <Divider />
       <Space direction="vertical" size={8} style={{ width: '100%' }}>
         <Text strong>内核合同</Text>

@@ -85,6 +85,7 @@ export function ReferencePanel({
   onRollbackVersion: (versionId: number) => void
   onOpenVersionDetail: (version: any) => void
 }) {
+  const [showAllTabs, setShowAllTabs] = React.useState(false)
   if (!open) {
     return (
       <div className="novel-reference-collapsed">
@@ -95,19 +96,24 @@ export function ReferencePanel({
   const storyState = selectedProject?.reference_config?.story_state || {}
   const writingBible = selectedProject?.reference_config?.writing_bible || null
   const revisionUsageMap = buildRevisionUsageMap(editorRevisionReports || [])
+  const coreKeys = new Set(['worldbuilding', 'characters', 'outline', 'versions', 'storyMemory'])
   const referenceNavItems = [
-    { key: 'storyMemory', label: '记忆', badge: storyState?.last_updated_chapter ? `第${storyState.last_updated_chapter}` : '' },
-    { key: 'writingBible', label: '圣经', badge: writingBible ? '有' : '' },
-    { key: 'settings', label: '设定', badge: '' },
     { key: 'worldbuilding', label: '世界', badge: worldbuilding.length || '' },
     { key: 'characters', label: '角色', badge: characters.length || '' },
     { key: 'outline', label: '大纲', badge: outlines.length || '' },
+    { key: 'versions', label: '版本', badge: chapterVersions.length ? currentVersionNo(chapterVersions) : '' },
+    { key: 'storyMemory', label: '记忆', badge: storyState?.last_updated_chapter ? `第${storyState.last_updated_chapter}` : '' },
+    { key: 'writingBible', label: '圣经', badge: writingBible ? '有' : '' },
+    { key: 'settings', label: '设定', badge: '' },
     { key: 'referenceReports', label: '参考', badge: referenceReports.length || '' },
     { key: 'editorReports', label: '编辑', badge: editorReports.length || '' },
     { key: 'bookReviews', label: '总检', badge: bookReviews.length || '' },
     { key: 'proseQuality', label: '质检', badge: proseQualityReports.length || '' },
-    { key: 'versions', label: '版本', badge: chapterVersions.length ? currentVersionNo(chapterVersions) : '' },
   ]
+  const visibleNavItems = showAllTabs
+    ? referenceNavItems
+    : referenceNavItems.filter(item => coreKeys.has(item.key) || item.key === activeTab || Boolean(item.badge))
+  const hiddenCount = referenceNavItems.length - visibleNavItems.length
 
   return (
     <div className="novel-reference-panel">
@@ -126,7 +132,7 @@ export function ReferencePanel({
       </div>
       <div className="novel-reference-nav-shell">
         <div className="novel-reference-nav-rail">
-          {referenceNavItems.map(item => {
+          {visibleNavItems.map(item => {
             const active = item.key === activeTab
             return (
               <Button
@@ -143,6 +149,16 @@ export function ReferencePanel({
               </Button>
             )
           })}
+          {(hiddenCount > 0 || showAllTabs) && (
+            <Button
+              size="small"
+              type="text"
+              className="novel-reference-nav-item"
+              onClick={() => setShowAllTabs(prev => !prev)}
+            >
+              <span className="novel-reference-nav-label">{showAllTabs ? '精简' : `+${hiddenCount}`}</span>
+            </Button>
+          )}
         </div>
       </div>
       <div style={{ flex: 1, overflow: 'auto' }}>

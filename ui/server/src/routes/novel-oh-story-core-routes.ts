@@ -2,6 +2,13 @@ import type { Express } from 'express'
 import { executeNovelAgent } from '../llm'
 import { installOhStoryCoreSuite } from '../novel-writing/oh-story-core/install'
 import { loadOhStoryCoreSuite } from '../novel-writing/oh-story-core/store'
+import {
+  applySkillUpdates,
+  checkSkillUpdates,
+  countActiveKernelJobs,
+  loadSkillUpdateSnapshot,
+  saveSkillUpdatePolicy,
+} from '../novel-writing/oh-story-core/updater'
 
 export type OhStoryCoreSuiteView = {
   revision: string
@@ -89,6 +96,81 @@ export function registerOhStoryCoreRoutes(app: Express, deps: OhStoryCoreRoutesD
         ? installed.revision
         : resolved.loadSuite(workspace)?.revision
       res.json({ ok: true, revision })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.get('/api/novel/oh-story/core/update-status', async (_req, res) => {
+    try {
+      const workspace = resolved.getWorkspace()
+      const snapshot = await loadSkillUpdateSnapshot(workspace)
+      res.json({
+        ok: true,
+        ...snapshot,
+        busy_jobs: countActiveKernelJobs(workspace),
+      })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.put('/api/novel/oh-story/core/update-policy', async (req, res) => {
+    try {
+      const workspace = resolved.getWorkspace()
+      const snapshot = await saveSkillUpdatePolicy(workspace, {
+        ...(typeof req.body?.auto_check === 'boolean' ? { auto_check: req.body.auto_check } : {}),
+        ...(typeof req.body?.auto_update === 'boolean' ? { auto_update: req.body.auto_update } : {}),
+        ...(req.body?.check_interval_ms !== undefined ? { check_interval_ms: Number(req.body.check_interval_ms) } : {}),
+      })
+      res.json({ ok: true, ...snapshot })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.post('/api/novel/oh-story/core/check-updates', async (req, res) => {
+    try {
+      const workspace = resolved.getWorkspace()
+      const autoApply = typeof req.body?.auto_apply === 'boolean' ? req.body.auto_apply : false
+      const result = await checkSkillUpdates(workspace, { autoApply })
+      res.json({
+        ok: true,
+        ...result.snapshot,
+        updated_targets: result.updated_targets,
+        deferred_busy: result.deferred_busy,
+        busy_jobs: countActiveKernelJobs(workspace),
+      })
+    } catch (error: any) {
+      res.status(500).json({ error: String(error?.message || error) })
+    }
+  })
+
+  app.post('/api/novel/oh-story/core/apply-updates', async (req, res) => {
+    try {
+      const workspace = resolved.getWorkspace()
+      const rawTarget = String(req.body?.target || 'all')
+      const target = (rawTarget === 'oh-story-core' || rawTarget === 'writing-skills' || rawTarget === 'all')
+        ? rawTarget
+        : 'all'
+      const result = await applySkillUpdates(workspace, {
+        target,
+        skillId: typeof req.body?.skill_id === 'string' && req.body.skill_id.trim() ? req.body.skill_id.trim() : undefined,
+        force: req.body?.force === true,
+      })
+      if (!result.ok) {
+        return res.status(result.status).json({
+          ok: false,
+          code: result.code,
+          error: result.message,
+          snapshot: result.snapshot,
+        })
+      }
+      res.json({
+        ok: true,
+        updated_targets: result.updated_targets,
+        ...result.snapshot,
+      })
     } catch (error: any) {
       res.status(500).json({ error: String(error?.message || error) })
     }

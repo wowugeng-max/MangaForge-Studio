@@ -4,21 +4,23 @@ import { dirname, join } from 'node:path'
 import { readKeys } from '../key-store'
 import { readModels } from '../model-store'
 import { readProviders } from '../provider-store'
+import { buildClaudeCodeEnv } from './claude/env'
 import { createKernelEventsRecorder, readKernelEvents } from './codex/events'
 import { startCodexSession } from './codex/session'
 import { extractSpawnEvidence } from './codex/spawn-evidence'
 import { kernelProbePath } from './paths'
 import { deployKernelPackMounts } from './projection/pack-mounts'
 import { buildCodexConfigToml, writeCodexHome } from './providers/translate'
-import { checkKernelBinary, loadKernelRuntime, type KernelRuntimeInfo } from './runtime'
+import { checkClaudeCodeBinary, checkKernelBinary, loadKernelRuntime, resolveKernelDriverForProvider, type KernelRuntimeInfo } from './runtime'
 
 export type KernelProbeStage = { ok: boolean; message?: string } | 'pending'
 
 export type KernelProbeResult = {
   checked_at: string
   binary: { ok: boolean; version?: string; message?: string }
+  claude_code?: { binary: { ok: boolean; version?: string; message?: string } }
   handshake: { ok: boolean; message?: string }
-  providers: Record<string, { ok: boolean; error_code?: string }>
+  providers: Record<string, { ok: boolean; driver?: string; error_code?: string }>
   skills: KernelProbeStage
   agents_spawn: KernelProbeStage
 }
@@ -87,9 +89,13 @@ export async function runKernelProbe(
 ): Promise<KernelProbeResult> {
   const runtime = loadKernelRuntime(activeWorkspace)
   const binary = await checkKernelBinary(runtime, { runVersion: opts.runVersion })
+  const claudeBinary = await checkClaudeCodeBinary(runtime, { runVersion: opts.runVersion })
   const result: KernelProbeResult = {
     checked_at: (opts.now || (() => new Date().toISOString()))(),
     binary: binary.ok ? { ok: true, version: binary.version } : { ok: false, message: binary.message },
+    claude_code: {
+      binary: claudeBinary.ok ? { ok: true, version: claudeBinary.version } : { ok: false, message: claudeBinary.message },
+    },
     handshake: { ok: false },
     providers: {},
     skills: 'pending',
@@ -106,13 +112,31 @@ export async function runKernelProbe(
     result.handshake = { ok: false, message: 'binary unavailable' }
   }
   for (const provider of await readProviders(activeWorkspace)) {
-    const built = buildCodexConfigToml({
-      provider: provider as any,
-      model: { model_name: 'probe' },
-      agents: [],
-      supportsChatWireApi: runtime.supports_chat_wire_api,
-    })
-    result.providers[String((provider as any).id)] = built.ok ? { ok: true } : { ok: false, error_code: built.error_code }
+    const driver = resolveKernelDriverForProvider(provider as any, runtime.supports_chat_wire_api)
+    if (!driver.ok) {
+      result.providers[String((provider as any).id)] = { ok: false, error_code: driver.error_code }
+      continue
+    }
+    if (driver.driver === 'claude-code') {
+      const built = buildClaudeCodeEnv({
+        provider: provider as any,
+        model: { model_name: 'probe' },
+        apiKey: 'probe',
+      })
+      result.providers[String((provider as any).id)] = built.ok
+        ? { ok: true, driver: 'claude-code' }
+        : { ok: false, error_code: built.error_code }
+    } else {
+      const built = buildCodexConfigToml({
+        provider: provider as any,
+        model: { model_name: 'probe' },
+        agents: [],
+        supportsChatWireApi: runtime.supports_chat_wire_api,
+      })
+      result.providers[String((provider as any).id)] = built.ok
+        ? { ok: true }
+        : { ok: false, error_code: built.error_code }
+    }
   }
   if (result.binary.ok && result.handshake.ok) {
     const skillsProbe = opts.runSkillsProbe || (() => defaultRunSkillsProbe(activeWorkspace, runtime))

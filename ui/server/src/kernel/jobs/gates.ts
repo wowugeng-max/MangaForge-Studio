@@ -6,7 +6,7 @@ import type { KernelContract } from '../contracts/schema'
 import { resolveContractVerb } from '../verbs/infer'
 import { getVerbTemplate } from '../verbs/registry'
 import { evaluateChapterTrackingGate } from './chapter-tracking'
-import { firstHeadingOf } from './domain-upsert'
+import { firstHeadingOf, splitBundledChapterOutlines } from './domain-upsert'
 
 export type GateResult = { gate: string; ok: boolean; code?: string; message?: string }
 
@@ -44,8 +44,10 @@ export async function runPostHarvestGates(input: {
   const hasChapterParse = (artifact: GateArtifact) => {
     const name = artifact.rel_path.split('/').pop() || artifact.rel_path
     if (/第\s*\d+\s*章/.test(name)) return true
-    const heading = firstHeadingOf(input.readArtifactText(artifact))
-    return /第\s*\d+\s*章/.test(heading)
+    const text = input.readArtifactText(artifact)
+    const heading = firstHeadingOf(text)
+    if (/第\s*\d+\s*章/.test(heading)) return true
+    return splitBundledChapterOutlines(artifact.rel_path, text).length > 0
   }
 
   for (const gate of input.contract.gates) {

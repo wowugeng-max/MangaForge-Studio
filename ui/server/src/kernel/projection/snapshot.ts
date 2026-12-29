@@ -14,7 +14,7 @@ function walkFiles(root: string, dir: string, out: string[]) {
     const stats = lstatSync(full)
     if (stats.isSymbolicLink()) continue
     if (stats.isDirectory()) walkFiles(root, full, out)
-    else if (stats.isFile()) out.push(relative(root, full))
+    else if (stats.isFile()) out.push(relative(root, full).replaceAll('\\', '/'))
   }
 }
 

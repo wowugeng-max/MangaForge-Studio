@@ -1,6 +1,7 @@
 import express from 'express'
 import cors from 'cors'
 import { readFileSync } from 'fs'
+import { join } from 'path'
 import {
   assertLoopbackListenHost,
   createLocalOriginGuard,
@@ -46,6 +47,7 @@ import { registerMcpRoutes } from './routes/mcp-routes'
 import { createMcpRuntime } from './mcp/runtime'
 import { acceptWebSocketKey, sseManager, taskMessageManager, interruptRegisteredTask, webSocketManager, webSocketClientIdFromPath } from './ws-manager'
 import { keyMonitorEnabledFromEnv, startKeyMonitor } from './key-monitor'
+import { startSkillAutoUpdater } from './novel-writing/oh-story-core/updater'
 import {
   attachServerCloseShutdownHandler,
   attachSignalShutdownHandlers,
@@ -87,7 +89,7 @@ function loadEnvFile(path: string) {
   }
 }
 
-loadEnvFile('/Users/ruiyaosong/MangaForge-Studio/ui/server/.env')
+loadEnvFile(join(import.meta.dir, '..', '.env'))
 
 const port = Number(process.env.PORT || 8787)
 const host = assertLoopbackListenHost(process.env.HOST || 'localhost')
@@ -172,8 +174,20 @@ const backgroundServices = createBackgroundServiceLifecycle({
       onError: error => console.warn('Key monitor error:', String(error).slice(0, 240)),
     })
     if (monitor.started) console.log('Key monitoring task started')
+    const skillUpdater = process.env.SKILL_AUTO_UPDATE_DISABLED === '1'
+      ? null
+      : startSkillAutoUpdater(getWorkspace, {
+        onLog: msg => console.log(msg),
+        onError: error => console.warn('Skill auto-updater error:', String(error).slice(0, 240)),
+      })
+    if (skillUpdater?.started) console.log('Skill auto-updater started')
     console.log(`Manga UI server on http://${host}:${port}`)
-    return monitor
+    return {
+      stop: () => {
+        monitor.stop()
+        skillUpdater?.stop()
+      },
+    }
   },
 })
 const shutdown = createShutdownCoordinator({

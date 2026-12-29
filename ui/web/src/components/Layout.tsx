@@ -1,5 +1,5 @@
 import React from 'react'
-import { Button, Layout as AntLayout, Menu, Typography, Tag, Tooltip } from 'antd'
+import { Button, Layout as AntLayout, Menu, Typography, Tooltip } from 'antd'
 import { Outlet, Link, useLocation } from 'react-router-dom'
 import {
   HomeOutlined,
@@ -12,7 +12,6 @@ import {
   BookOutlined,
   DatabaseOutlined,
   RocketOutlined,
-  CompassOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   ExperimentOutlined,
@@ -81,6 +80,8 @@ export default function Layout() {
   }
 
   const selectedKey = getSelectedKey()
+  const secondaryKeys = new Set(['studio', 'canvas', 'pipeline', 'assets', 'mcp-services', 'fingerprint-contracts', 'rules'])
+  const [openKeys, setOpenKeys] = React.useState<string[]>(() => (secondaryKeys.has(selectedKey) ? ['more-workspaces'] : []))
   const isFullScreenWorkspace = location.pathname.startsWith('/novel/workspace')
   const effectiveSidebarCollapsed = isMobileViewport ? false : sidebarCollapsed
   const siderClassName = [
@@ -115,8 +116,8 @@ export default function Layout() {
       )}
 
       <Sider
-        width={292}
-        collapsedWidth={76}
+        width={248}
+        collapsedWidth={72}
         collapsed={effectiveSidebarCollapsed}
         trigger={null}
         className={siderClassName}
@@ -153,46 +154,41 @@ export default function Layout() {
             </Tooltip>
           )}
 
-          <div style={{ padding: effectiveSidebarCollapsed ? '14px 10px' : 16 }}>
-            {!effectiveSidebarCollapsed && <div style={{ padding: 16, borderRadius: 18, background: 'linear-gradient(180deg, rgba(255,255,255,0.08), rgba(255,255,255,0.04))', border: '1px solid rgba(255,255,255,0.08)', marginBottom: 16, backdropFilter: 'blur(10px)' }}>
-              <div style={{ color: '#fff', fontWeight: 800, marginBottom: 6, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CompassOutlined />
-                <span>能力中台</span>
-              </div>
-              <Text style={{ color: 'rgba(255,255,255,0.68)', fontSize: 12, lineHeight: 1.7 }}>模型、厂商、Key、资产、工作流统一管理。</Text>
-            </div>}
-
+          <div style={{ padding: effectiveSidebarCollapsed ? '14px 10px' : 14 }}>
             <Menu
               theme="dark"
               mode="inline"
               selectedKeys={[selectedKey]}
+              openKeys={effectiveSidebarCollapsed ? undefined : openKeys}
+              onOpenChange={keys => setOpenKeys(keys)}
               inlineCollapsed={effectiveSidebarCollapsed}
               style={{ borderRight: 0, background: 'transparent' }}
               className="studio-sider-menu"
               items={[
-                { key: 'dashboard', icon: <HomeOutlined />, label: <Link to="/">我的项目</Link> },
-                { key: 'studio', icon: <AppstoreOutlined />, label: <Link to="/studio">Studio Home</Link> },
-                { key: 'canvas', icon: <PlayCircleOutlined />, label: <Link to="/canvas">画布工作台</Link> },
-                { key: 'pipeline', icon: <BookOutlined />, label: <Link to="/pipeline">Pipeline 工作台</Link> },
                 { key: 'novel', icon: <BookOutlined />, label: <Link to="/novel">小说工作台</Link> },
+                { key: 'dashboard', icon: <HomeOutlined />, label: <Link to="/">我的项目</Link> },
                 { type: 'divider' },
-                { key: 'assets', icon: <FileImageOutlined />, label: <Link to="/assets">全局资产库</Link> },
-                { key: 'keys', icon: <KeyOutlined />, label: <Link to="/keys">Key 管理</Link> },
-                { key: 'models', icon: <DatabaseOutlined />, label: <Link to="/models">模型管理</Link> },
                 { key: 'providers', icon: <BlockOutlined />, label: <Link to="/providers">厂商中枢</Link> },
-                { key: 'mcp-services', icon: <CloudServerOutlined />, label: <Link to="/mcp-services">MCP Services</Link> },
-                { key: 'fingerprint-contracts', icon: <ExperimentOutlined />, label: <Link to="/fingerprint-contracts">指纹合同</Link> },
-                { key: 'rules', icon: <SettingOutlined />, label: <Link to="/rules">推荐规则</Link> },
+                { key: 'models', icon: <DatabaseOutlined />, label: <Link to="/models">模型管理</Link> },
+                { key: 'keys', icon: <KeyOutlined />, label: <Link to="/keys">Key 管理</Link> },
+                { type: 'divider' },
+                {
+                  key: 'more-workspaces',
+                  icon: <AppstoreOutlined />,
+                  label: '更多工作台',
+                  children: [
+                    { key: 'studio', icon: <AppstoreOutlined />, label: <Link to="/studio">Studio Home</Link> },
+                    { key: 'canvas', icon: <PlayCircleOutlined />, label: <Link to="/canvas">画布工作台</Link> },
+                    { key: 'pipeline', icon: <BookOutlined />, label: <Link to="/pipeline">Pipeline 工作台</Link> },
+                    { key: 'assets', icon: <FileImageOutlined />, label: <Link to="/assets">全局资产库</Link> },
+                    { key: 'mcp-services', icon: <CloudServerOutlined />, label: <Link to="/mcp-services">MCP Services</Link> },
+                    { key: 'fingerprint-contracts', icon: <ExperimentOutlined />, label: <Link to="/fingerprint-contracts">指纹合同</Link> },
+                    { key: 'rules', icon: <SettingOutlined />, label: <Link to="/rules">推荐规则</Link> },
+                  ],
+                },
               ]}
             />
           </div>
-
-          {!effectiveSidebarCollapsed && <div style={{ padding: '0 22px 20px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 14px', borderRadius: 16, background: 'rgba(255,255,255,0.06)', border: '1px solid rgba(255,255,255,0.08)' }}>
-              <Tag color="cyan" style={{ borderRadius: 999, padding: '2px 10px', margin: 0 }}>UI Polished</Tag>
-              <Text style={{ color: 'rgba(255,255,255,0.5)', fontSize: 12 }}>v2</Text>
-            </div>
-          </div>}
         </div>
       </Sider>
 

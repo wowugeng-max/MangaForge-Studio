@@ -78,11 +78,20 @@ function isTextCapableModel(model: any) {
   return !isMediaOnly || caps.chat || caps.reasoning || caps.vision
 }
 
+function isKernelNativeModel(model: any) {
+  const format = String(model?.api_format || model?.provider_api_format || '').toLowerCase()
+  const provider = String(model?.provider || '').toLowerCase()
+  return format === 'claude_code' || format === 'anthropic' || format === 'codex_responses'
+    || provider.includes('claude') || provider.includes('codex')
+}
+
 function pickKernelModelId(models: any[], current?: number) {
   const usable = models.filter(model => isTextCapableModel(model) && !isClearly302(model))
   const preferred = usable.find(model => `${model.display_name || ''} ${model.model_name || ''} ${model.name || ''}`.includes(PREFERRED_KERNEL_MODEL))
   if (preferred) return Number(preferred.id)
   if (current && usable.some(model => Number(model.id) === Number(current))) return Number(current)
+  const kernelNative = usable.find(model => isKernelNativeModel(model))
+  if (kernelNative) return Number(kernelNative.id)
   return usable[0] ? Number(usable[0].id) : undefined
 }
 
@@ -91,9 +100,18 @@ export type IncubationArtifact = { id: string; rel_path: string; artifact_kind: 
 export type IncubationState =
   | { phase: 'idle' }
   | { phase: 'creating' }
-  | { phase: 'running'; jobId: string; hint: string; elapsedMs: number }
+  | {
+      phase: 'running'
+      jobId: string
+      hint: string
+      elapsedMs: number
+      currentStep?: string
+      toolCalls?: number
+      touchedFiles?: string[]
+      driver?: string
+    }
   | { phase: 'awaiting_selection'; jobId: string; candidateId: string; artifacts: IncubationArtifact[] }
-  | { phase: 'failed'; jobId: string | null; errorCode: string }
+  | { phase: 'failed'; jobId: string | null; errorCode: string; errorMessage?: string }
 
 export type ArtifactPreview = {
   id: string
@@ -201,9 +219,20 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
   React.useEffect(() => {
     if (!open || models.length > 0 || modelsLoading) return
     setModelsLoading(true)
-    apiClient.get('/models/')
-      .then(res => {
-        const list = Array.isArray(res.data) ? res.data : []
+    Promise.all([
+      apiClient.get('/models/'),
+      apiClient.get('/providers/').catch(() => ({ data: [] })),
+    ])
+      .then(([modelsRes, providersRes]) => {
+        const rawModels = Array.isArray(modelsRes.data) ? modelsRes.data : []
+        const providers = Array.isArray(providersRes.data) ? providersRes.data : []
+        const providerFormatMap = new Map<string, string>(
+          providers.map((p: any) => [String(p.id || ''), String(p.api_format || '')]),
+        )
+        const list = rawModels.map((model: any) => ({
+          ...model,
+          provider_api_format: model?.provider_api_format || model?.api_format || providerFormatMap.get(String(model?.provider || '')) || '',
+        }))
         setModels(list)
         const nextId = pickKernelModelId(list, seedModelId)
         if (nextId) {
@@ -291,11 +320,13 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
             phase: 'failed',
             jobId,
             errorCode: String(detail?.code || detail?.error || 'JOB_FETCH_FAILED'),
+            errorMessage: String(detail?.error || ''),
           })
           return
         }
         const status = String(detail.job.status || '')
-        const hint = String(detail?.progress?.hint || detail?.progress?.phase || status || '')
+        const activity = detail?.progress?.activity || null
+        const hint = String(activity?.current_step || detail?.progress?.hint || detail?.progress?.phase || status || '')
         const elapsedMs = Number(detail?.progress?.elapsed_ms || 0)
         if (status === 'awaiting_selection') {
           const candidate = (detail.candidates || []).find((item: any) => item?.status === 'succeeded')
@@ -315,13 +346,23 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
             phase: 'failed',
             jobId,
             errorCode: String(detail?.job?.error_code || detail?.progress?.error_code || status.toUpperCase()),
+            errorMessage: String(detail?.job?.error_message || detail?.candidates?.find((c: any) => c?.error_message)?.error_message || ''),
           })
           return
         }
         if (status === 'committed') {
           return
         }
-        setIncubation({ phase: 'running', jobId, hint, elapsedMs })
+        setIncubation({
+          phase: 'running',
+          jobId,
+          hint,
+          elapsedMs,
+          currentStep: activity?.current_step || '',
+          toolCalls: Number(activity?.tool_calls || 0),
+          touchedFiles: Array.isArray(activity?.touched_files) ? activity.touched_files : [],
+          driver: activity?.driver || '',
+        })
       } catch {
         if (generation !== pollGenerationRef.current) return
         setIncubation(prev => (
@@ -347,7 +388,15 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
       return
     }
     if (!selectedKernelModelId) {
-      message.warning('请先选择 Codex 内核文本模型')
+      message.warning('请先选择支持内核写作的模型（Claude Code / Codex）')
+      return
+    }
+    const chosenModel = models.find(model => Number(model.id) === Number(selectedKernelModelId))
+    const chosenFormat = String(chosenModel?.provider_api_format || chosenModel?.api_format || '').toLowerCase()
+    if (chosenFormat && !['claude_code', 'anthropic', 'codex_responses'].includes(chosenFormat)) {
+      const tip = `当前模型所属厂商「${chosenModel?.provider || ''}」格式为 ${chosenFormat}，内核写作需要 claude_code 或 codex_responses。请先到「厂商中枢」修改该厂商 API 格式。`
+      message.error(tip)
+      setIncubation({ phase: 'failed', jobId: null, errorCode: 'PROVIDER_TRANSLATE_FAILED', errorMessage: tip })
       return
     }
     if (
@@ -372,12 +421,12 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
         })
         if (generation !== pollGenerationRef.current || !openRef.current) return
         if (created?.ok === false) {
-          setIncubation({ phase: 'failed', jobId: null, errorCode: created.code || 'UNKNOWN' })
+          setIncubation({ phase: 'failed', jobId: null, errorCode: created.code || 'UNKNOWN', errorMessage: String(created.error || '') })
           return
         }
         projectId = Number(created.id || created.project?.id)
         if (!projectId) {
-          setIncubation({ phase: 'failed', jobId: null, errorCode: 'PROJECT_ID_MISSING' })
+          setIncubation({ phase: 'failed', jobId: null, errorCode: 'PROJECT_ID_MISSING', errorMessage: '创建项目后未返回有效项目 ID' })
           return
         }
         incubationProjectIdRef.current = projectId
@@ -409,13 +458,18 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
         return
       }
       if (!job.ok) {
-        setIncubation({ phase: 'failed', jobId: null, errorCode: job.code || 'UNKNOWN' })
+        setIncubation({
+          phase: 'failed',
+          jobId: null,
+          errorCode: job.code || 'UNKNOWN',
+          errorMessage: String(job.error || job.message || ''),
+        })
         return
       }
       pollIncubation(job.job.id)
-    } catch {
+    } catch (err: any) {
       if (generation !== pollGenerationRef.current || !openRef.current) return
-      setIncubation({ phase: 'failed', jobId: null, errorCode: 'UNKNOWN' })
+      setIncubation({ phase: 'failed', jobId: null, errorCode: 'UNKNOWN', errorMessage: String(err?.message || err || '') })
     }
   }, [adopting, clearPoll, data.genre, data.length_target, data.synopsis, data.title, discarding, pollIncubation, seedIdea, selectedKernelModelId])
 
@@ -618,11 +672,26 @@ export function useCreateWizardController({ open, onCancel, onSuccess }: NovelCr
 
   const modelOptions = models
     .filter(model => isTextCapableModel(model) && !isClearly302(model))
-    .sort((a, b) => Number(Boolean(b?.is_favorite)) - Number(Boolean(a?.is_favorite)))
-    .map(model => ({
-      value: Number(model.id),
-      label: `${model.display_name || model.model_name || `模型 #${model.id}`}${model.provider ? ` · ${model.provider}` : ''}`,
-    }))
+    .sort((a, b) => {
+      const aNative = Number(isKernelNativeModel(a))
+      const bNative = Number(isKernelNativeModel(b))
+      if (aNative !== bNative) return bNative - aNative
+      return Number(Boolean(b?.is_favorite)) - Number(Boolean(a?.is_favorite))
+    })
+    .map(model => {
+      const fmt = String(model?.provider_api_format || model?.api_format || '').toLowerCase()
+      const driverTag = fmt === 'claude_code' || fmt === 'anthropic'
+        ? ' [Claude Code]'
+        : fmt === 'codex_responses'
+          ? ' [Codex]'
+          : fmt
+            ? ' [需改厂商格式]'
+            : ''
+      return {
+        value: Number(model.id),
+        label: `${model.display_name || model.model_name || `模型 #${model.id}`}${model.provider ? ` · ${model.provider}` : ''}${driverTag}`,
+      }
+    })
     .filter(option => option.value)
 
   const selectPrimaryGenre = (genre: string) => {

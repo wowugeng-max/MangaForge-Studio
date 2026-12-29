@@ -198,10 +198,21 @@ export default function NovelCreateWizard({ open, onCancel, onSuccess }: {
                     {incubation.phase === 'running' && (
                       <>
                         <Space wrap>
-                          <Tag color="processing" bordered={false}>phase: running</Tag>
+                          <Tag color="processing" bordered={false}>运行中</Tag>
+                          {incubation.driver === 'claude-code' ? <Tag color="purple" bordered={false}>Claude Code</Tag> : null}
+                          {incubation.driver === 'codex' ? <Tag color="geekblue" bordered={false}>Codex</Tag> : null}
                           <Tag bordered={false}>已用时 {formatElapsed(incubation.elapsedMs)}</Tag>
+                          {incubation.toolCalls ? <Tag bordered={false}>工具调用 {incubation.toolCalls} 次</Tag> : null}
                         </Space>
-                        <Text type="secondary">{incubation.hint || '内核开书进行中'}</Text>
+                        <Text type="secondary">{incubation.currentStep || incubation.hint || '内核开书进行中'}</Text>
+                        {incubation.touchedFiles && incubation.touchedFiles.length > 0 ? (
+                          <Space wrap size={[4, 4]}>
+                            <Text type="secondary" style={{ fontSize: 12 }}>已生成：</Text>
+                            {incubation.touchedFiles.slice(-6).map(fp => (
+                              <Tag key={fp} color="green" bordered={false} style={{ margin: 0, fontSize: 11 }}>{fp}</Tag>
+                            ))}
+                          </Space>
+                        ) : null}
                         <Button
                           danger
                           loading={discarding}
@@ -217,7 +228,7 @@ export default function NovelCreateWizard({ open, onCancel, onSuccess }: {
                         type="error"
                         showIcon
                         message={`孵化失败：${incubation.errorCode}`}
-                        description={incubation.jobId ? `job ${incubation.jobId}` : '任务尚未创建成功'}
+                        description={incubation.errorMessage || (incubation.jobId ? `任务 ${incubation.jobId} 执行失败` : '任务尚未创建成功')}
                       />
                     )}
                     {incubation.phase === 'awaiting_selection' && (

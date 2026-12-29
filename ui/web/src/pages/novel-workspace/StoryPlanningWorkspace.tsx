@@ -40,7 +40,7 @@ export function StoryPlanningWorkspace({
 }: StoryPlanningWorkspaceProps) {
   const screens = useBreakpoint()
   const compact = !screens.xl
-  const [overviewCollapsed, setOverviewCollapsed] = React.useState(false)
+  const [overviewCollapsed, setOverviewCollapsed] = React.useState(true)
   const wordPercent = model.topStatus.targetWords > 0
     ? Math.min(100, Math.round((model.topStatus.writtenWords / model.topStatus.targetWords) * 100))
     : 0

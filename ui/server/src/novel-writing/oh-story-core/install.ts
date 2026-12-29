@@ -18,6 +18,12 @@ export const MAX_OH_STORY_CORE_EXTRACTED_BYTES = 16 * 1024 * 1024
 const SKIPPED_SKILL_FOLDERS = new Set(['tests', 'demo'])
 const LOCKED_SKILL_IDS = new Set<string>(OH_STORY_CORE_SKILL_IDS)
 const SETUP_CODEX_AGENTS_PREFIX = 'skills/story-setup/references/codex/agents/'
+const SETUP_CLAUDE_AGENTS_PREFIXES = [
+  'skills/story-setup/references/templates/agents/',
+  'skills/story-setup/references/claude/agents/',
+  'skills/story-setup/references/agents/',
+  '.claude/agents/',
+]
 const SETUP_AGENT_REFERENCES_PREFIX = 'skills/story-setup/references/agent-references/'
 const SETUP_SKILL_MD = 'skills/story-setup/SKILL.md'
 
@@ -44,25 +50,30 @@ function isAllowedExtractPath(relativePath: string): boolean {
     const agentName = relativePath.slice(SETUP_CODEX_AGENTS_PREFIX.length).replace(/\.toml$/, '')
     return (OH_STORY_REVIEWER_AGENTS as readonly string[]).includes(agentName)
   }
+  for (const prefix of SETUP_CLAUDE_AGENTS_PREFIXES) {
+    if (relativePath.startsWith(prefix) && relativePath.endsWith('.md')) {
+      const rest = relativePath.slice(prefix.length)
+      return Boolean(rest) && !rest.includes('/') && !rest.includes('\\') && !rest.includes('..')
+    }
+  }
   if (relativePath.startsWith(SETUP_AGENT_REFERENCES_PREFIX) && !relativePath.endsWith('/')) {
     const rest = relativePath.slice(SETUP_AGENT_REFERENCES_PREFIX.length)
     return Boolean(rest) && !rest.split('/').includes('..') && !rest.includes('\\')
   }
   const parts = relativePath.split('/').filter(Boolean)
   if (parts[0] !== 'skills' || !LOCKED_SKILL_IDS.has(parts[1] || '')) return false
-  if (parts.some((part) => SKIPPED_SKILL_FOLDERS.has(part))) return false
+  if (parts.some((part) => SKIPPED_SKILL_FOLDERS.has(part) || part === '..' || part.includes('\\'))) return false
   if (parts.length === 3 && parts[2] === 'SKILL.md') return true
   if (
-    parts.length === 4
+    parts.length >= 4
+    && parts.length <= 6
     && parts[2] === 'references'
-    && /\.md$/i.test(parts[3])
-    && !parts[3].includes('\\')
+    && /\.md$/i.test(parts[parts.length - 1] || '')
   ) return true
-  return parts[1] === 'story-deslop'
-    && parts.length === 4
+  return parts.length >= 4
+    && parts.length <= 5
     && parts[2] === 'scripts'
-    && /\.js$/i.test(parts[3])
-    && !parts[3].includes('\\')
+    && /\.(js|mjs|cjs|py)$/i.test(parts[parts.length - 1] || '')
 }
 
 function remapOhStoryCoreExtractedFiles(files: ExtractedFile[]): {
@@ -85,6 +96,16 @@ function remapOhStoryCoreExtractedFiles(files: ExtractedFile[]): {
       const agentName = agentFile.replace(/\.toml$/, '')
       if ((OH_STORY_REVIEWER_AGENTS as readonly string[]).includes(agentName)) {
         remapped.push({ relativePath: `agents/codex/${agentFile}`, content: file.content })
+        installedAgents.push(agentName)
+      }
+      continue
+    }
+    const claudePrefix = SETUP_CLAUDE_AGENTS_PREFIXES.find(prefix => name.startsWith(prefix) && name.endsWith('.md'))
+    if (claudePrefix) {
+      const agentFile = name.slice(claudePrefix.length)
+      const agentName = agentFile.replace(/\.md$/, '')
+      remapped.push({ relativePath: `agents/claude/${agentFile}`, content: file.content })
+      if ((OH_STORY_REVIEWER_AGENTS as readonly string[]).includes(agentName) && !installedAgents.includes(agentName)) {
         installedAgents.push(agentName)
       }
       continue

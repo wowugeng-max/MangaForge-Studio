@@ -8,12 +8,14 @@ export type KernelPromptVars = {
   review_path: string
   skill_name: string
   user_brief_file: string
+  word_target_min?: string
+  word_target_max?: string
 }
 
 export const KERNEL_PROMPT_VARIABLES = [
   'scope_files', 'chapter_no', 'chapter_pad', 'chapter_title',
   'previous_chapter_file', 'report_path', 'review_path', 'skill_name',
-  'user_brief_file',
+  'user_brief_file', 'word_target_min', 'word_target_max',
 ] as const
 
 const VAR_PATTERN = /\{\{\s*([^{}]*?)\s*\}\}/g
@@ -27,10 +29,19 @@ export function findUnknownVariables(template: string): string[] {
   return unknown
 }
 
+const DEFAULT_VAR_VALUES: Partial<Record<string, string>> = {
+  word_target_min: '2000',
+  word_target_max: '2800',
+}
+
 export function renderKernelTemplate(template: string, vars: KernelPromptVars): string {
   const unknown = findUnknownVariables(template)
   if (unknown.length) {
     throw Object.assign(new Error(`unknown template variables: ${unknown.join(', ')}`), { code: 'CONTRACT_INVALID' })
   }
-  return String(template || '').replace(VAR_PATTERN, (_, name: string) => String((vars as any)[name] ?? ''))
+  return String(template || '').replace(VAR_PATTERN, (_, name: string) => {
+    const val = (vars as any)[name]
+    if (val !== undefined && val !== null && String(val) !== '') return String(val)
+    return DEFAULT_VAR_VALUES[name] ?? ''
+  })
 }

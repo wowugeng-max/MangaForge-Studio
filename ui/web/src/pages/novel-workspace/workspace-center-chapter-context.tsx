@@ -60,28 +60,36 @@ export function WorkspaceCenterChapterContext({
   const status = displayValue(activeChapter?.status) || '-'
   const firstScene = sceneCards[0]
   const showSummary = Boolean(summary && summary !== goal)
-  const stripTask = goal || summary || '待补齐'
-  const stripConstraint = conflict || endingHook || dependencyText
+  const hasAnyContext = Boolean(goal || summary || conflict || endingHook || sceneCards.length > 0 || requiredAdvances.length > 0 || forbiddenRepeats.length > 0)
+  if (!hasAnyContext) return null
+  const stripTask = goal || summary || ''
+  const stripConstraint = conflict || endingHook || ''
   const stripScenes = sceneCards.length > 0
     ? `${sceneCards.length} 场 · ${displayValue(firstScene?.title || firstScene?.description || firstScene?.purpose) || '待命名'}`
-    : '暂无场景卡'
+    : ''
 
   return (
     <details className="novel-context-panel">
       <summary className="novel-context-strip">
         <span className="novel-context-strip-title">章节上下文</span>
-        <span className="novel-context-pill">
-          <strong>任务</strong>
-          <span>{stripTask}</span>
-        </span>
-        <span className="novel-context-pill">
-          <strong>约束</strong>
-          <span>{stripConstraint}</span>
-        </span>
-        <span className="novel-context-pill">
-          <strong>节拍</strong>
-          <span>{stripScenes}</span>
-        </span>
+        {stripTask ? (
+          <span className="novel-context-pill">
+            <strong>任务</strong>
+            <span>{stripTask}</span>
+          </span>
+        ) : null}
+        {stripConstraint ? (
+          <span className="novel-context-pill">
+            <strong>约束</strong>
+            <span>{stripConstraint}</span>
+          </span>
+        ) : null}
+        {stripScenes ? (
+          <span className="novel-context-pill">
+            <strong>节拍</strong>
+            <span>{stripScenes}</span>
+          </span>
+        ) : null}
       </summary>
 
       <div className="novel-context-body">

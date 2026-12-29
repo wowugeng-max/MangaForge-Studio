@@ -1,8 +1,9 @@
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const repoRoot = path.resolve(new URL('..', import.meta.url).pathname)
+const repoRoot = path.resolve(fileURLToPath(new URL('..', import.meta.url)))
 const requireFromWeb = createRequire(new URL('../ui/web/package.json', import.meta.url))
 const ts = requireFromWeb('typescript')
 const defaultConfigPath = path.join(repoRoot, 'scripts', 'refactor-boundaries.json')
