@@ -246,12 +246,27 @@ export async function validateCreateKernelJob(
     if (!provider) return { ok: false, status: 400, code: 'PROVIDER_TRANSLATE_FAILED', message: `provider ${model.provider} not found` }
     const resolvedDriver = resolveKernelDriverForProvider(provider as any, runtime.supports_chat_wire_api)
     if (!resolvedDriver.ok) return { ok: false, status: 400, code: resolvedDriver.error_code, message: resolvedDriver.message }
-    if (!opts.skipRuntimeCheck && !checkedDrivers.has(resolvedDriver.driver)) {
-      const binary = await checkDriverBinary(resolvedDriver.driver, runtime)
-      if (!binary.ok) return { ok: false, status: 503, code: 'KERNEL_RUNTIME_UNAVAILABLE', message: binary.message }
-      checkedDrivers.add(resolvedDriver.driver)
+    let driver: KernelDriverId = resolvedDriver.driver
+    if (!opts.skipRuntimeCheck && !checkedDrivers.has(driver)) {
+      const binary = await checkDriverBinary(driver, runtime)
+      if (!binary.ok) {
+        // If Codex CLI isn't installed on this host, transparently fall back to Claude Code + local protocol bridge
+        if (driver === 'codex') {
+          const claudeFallback = await checkDriverBinary('claude-code', runtime)
+          if (claudeFallback.ok) {
+            driver = 'claude-code'
+            checkedDrivers.add('claude-code')
+          } else {
+            return { ok: false, status: 503, code: 'KERNEL_RUNTIME_UNAVAILABLE', message: binary.message }
+          }
+        } else {
+          return { ok: false, status: 503, code: 'KERNEL_RUNTIME_UNAVAILABLE', message: binary.message }
+        }
+      } else {
+        checkedDrivers.add(driver)
+      }
     }
-    if (resolvedDriver.driver === 'claude-code') {
+    if (driver === 'claude-code') {
       const key = allKeys.find(k => Number(k.id) === Number((model as any).api_key_id))
       const envPlan = buildClaudeCodeEnv({
         provider: provider as any,
@@ -271,7 +286,7 @@ export async function validateCreateKernelJob(
       modelId: Number(model.id),
       modelName: String((model as any).display_name || model.model_name || model.id),
       providerId: String(provider.id),
-      driver: resolvedDriver.driver,
+      driver,
     })
   }
   const primary = candidateSpecs[0]

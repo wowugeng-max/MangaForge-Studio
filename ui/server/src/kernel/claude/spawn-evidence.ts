@@ -4,20 +4,16 @@ import { extractSpawnEvidence as extractCodexSpawnEvidence, type SpawnEvidence }
 const SUBAGENT_TOOL_NAMES = new Set(['Agent', 'Task', 'agent', 'task'])
 
 export function extractClaudeSpawnEvidence(events: Array<{ direction: string; message: any }>): SpawnEvidence {
-  const subagentThreads: SpawnEvidence['subagent_threads'] = []
+  const candidates: SpawnEvidence['subagent_threads'] = []
   const seen = new Set<string>()
-  const agentHints: string[] = []
-
-  const pushHint = (name: unknown) => {
-    const hint = String(name || '').trim()
-    if (hint && !agentHints.includes(hint)) agentHints.push(hint)
-  }
+  const failedToolUseIds = new Set<string>()
+  const failedTaskIds = new Set<string>()
+  const taskToToolUse = new Map<string, string>()
 
   const pushThread = (threadId: string, parentThreadId: string, agent: string) => {
     if (!threadId || !parentThreadId || seen.has(threadId)) return
     seen.add(threadId)
-    subagentThreads.push({ thread_id: threadId, parent_thread_id: parentThreadId, agent })
-    pushHint(agent)
+    candidates.push({ thread_id: threadId, parent_thread_id: parentThreadId, agent })
   }
 
   let rootSessionId = ''
@@ -47,7 +43,7 @@ export function extractClaudeSpawnEvidence(events: Array<{ direction: string; me
           ?? input.description
           ?? 'subagent',
         ).trim()
-        const threadId = String(block.id || '').trim() || `claude-sub-${subagentThreads.length + 1}`
+        const threadId = String(block.id || '').trim() || `claude-sub-${candidates.length + 1}`
         pushThread(threadId, parentId, agent)
       }
     }
@@ -58,10 +54,57 @@ export function extractClaudeSpawnEvidence(events: Array<{ direction: string; me
       const hint = String(msg.agent_name || msg.subagent_type || '').trim()
       if (!seen.has(parentToolUseId)) {
         pushThread(parentToolUseId, parentId, hint || 'subagent')
-      } else if (hint) {
-        pushHint(hint)
       }
     }
+
+    // 3. Detect failed subagent launches (sync tool_result error or async task_notification/task_updated failed)
+    if (msg.type === 'user' && Array.isArray(msg.message?.content)) {
+      for (const block of msg.message.content) {
+        if (!block || block.type !== 'tool_result') continue
+        const tid = String(block.tool_use_id || '').trim()
+        if (!tid) continue
+        if (block.is_error === true) {
+          failedToolUseIds.add(tid)
+        }
+        const rawText = typeof block.content === 'string'
+          ? block.content
+          : Array.isArray(block.content)
+            ? block.content.map((c: any) => String(c?.text || '')).join('\n')
+            : ''
+        const agentIdMatch = rawText.match(/agentId:\s*([A-Za-z0-9_-]+)/)
+        if (agentIdMatch) {
+          taskToToolUse.set(agentIdMatch[1], tid)
+        }
+      }
+    }
+
+    if (msg.type === 'system' && msg.subtype === 'task_notification') {
+      const tid = String(msg.tool_use_id || '').trim()
+      const taskId = String(msg.task_id || '').trim()
+      if (tid && taskId) taskToToolUse.set(taskId, tid)
+      if (msg.status === 'failed' || msg.status === 'error') {
+        if (tid) failedToolUseIds.add(tid)
+        if (taskId) failedTaskIds.add(taskId)
+      }
+    }
+
+    if (msg.type === 'system' && msg.subtype === 'task_updated') {
+      const taskId = String(msg.task_id || '').trim()
+      if (taskId && (msg.patch?.status === 'failed' || msg.patch?.status === 'error' || msg.patch?.error)) {
+        failedTaskIds.add(taskId)
+      }
+    }
+  }
+
+  for (const taskId of failedTaskIds) {
+    const tid = taskToToolUse.get(taskId)
+    if (tid) failedToolUseIds.add(tid)
+  }
+
+  const subagentThreads = candidates.filter(item => !failedToolUseIds.has(item.thread_id))
+  const agentHints: string[] = []
+  for (const item of subagentThreads) {
+    if (item.agent && !agentHints.includes(item.agent)) agentHints.push(item.agent)
   }
 
   return { subagent_threads: subagentThreads, agent_hints: agentHints }

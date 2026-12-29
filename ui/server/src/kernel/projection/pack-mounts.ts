@@ -64,6 +64,22 @@ function extractTomlStringField(toml: string, field: string): string {
   return ''
 }
 
+/**
+ * Strip hardcoded `model: opus|sonnet|haiku|...` from Claude agent YAML frontmatter
+ * so subagents inherit the active session model (GPT, Gemini, Grok, Claude, etc.)
+ * instead of forcing Claude-only aliases that fail on non-Claude providers.
+ */
+export function normalizeClaudeAgentMarkdown(mdText: string): string {
+  const match = mdText.match(/^(---\r?\n)([\s\S]*?)(\r?\n---(?:\r?\n|$))/)
+  if (!match) return mdText
+  const [, open, frontmatter, close] = match
+  const cleanedLines = frontmatter
+    .split(/\r?\n/)
+    .filter(line => !/^\s*model\s*:/i.test(line))
+  const rest = mdText.slice(match[0].length)
+  return `${open}${cleanedLines.join('\n')}${close}${rest}`
+}
+
 export function convertCodexAgentTomlToClaudeMarkdown(tomlText: string, fallbackName: string): string {
   const name = extractTomlStringField(tomlText, 'name') || fallbackName
   const rawDescription = extractTomlStringField(tomlText, 'description')
@@ -140,7 +156,7 @@ export function deployKernelPackMounts(input: DeployKernelPackMountsInput): {
       for (const agent of OH_STORY_REVIEWER_AGENTS) {
         const fromClaudePack = join(ohStoryCoreClaudeAgentsDir(workspace), `${agent}.md`)
         if (existsSync(fromClaudePack)) {
-          copyFileSync(fromClaudePack, join(targetDir, `${agent}.md`))
+          writeFileSync(join(targetDir, `${agent}.md`), normalizeClaudeAgentMarkdown(readFileSync(fromClaudePack, 'utf8')))
           deployedAgents.push(agent)
           continue
         }
@@ -157,7 +173,9 @@ export function deployKernelPackMounts(input: DeployKernelPackMountsInput): {
         for (const entry of readdirSync(claudePackDir)) {
           if (!entry.endsWith('.md')) continue
           const dest = join(targetDir, entry)
-          if (!existsSync(dest)) copyFileSync(join(claudePackDir, entry), dest)
+          if (!existsSync(dest)) {
+            writeFileSync(dest, normalizeClaudeAgentMarkdown(readFileSync(join(claudePackDir, entry), 'utf8')))
+          }
         }
       }
       if (existsSync(referencesSource)) {

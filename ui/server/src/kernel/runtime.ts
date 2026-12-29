@@ -133,25 +133,24 @@ export async function checkDriverBinary(
 export function resolveKernelDriverForProvider(
   provider: { id?: string; api_format?: string },
   supportsChatWireApi = false,
-): { ok: true; driver: KernelDriverId } | { ok: false; error_code: 'PROVIDER_TRANSLATE_FAILED'; message: string } {
+): { ok: true; driver: KernelDriverId; bridged?: boolean } | { ok: false; error_code: 'PROVIDER_TRANSLATE_FAILED'; message: string } {
   const format = String(provider?.api_format || '').trim().toLowerCase()
   if (format === 'claude_code' || format === 'anthropic') {
     return { ok: true, driver: 'claude-code' }
+  }
+  if (format === 'gemini' || format === 'gemini_native') {
+    return { ok: true, driver: 'claude-code', bridged: true }
   }
   if (format === 'codex_responses') {
     return { ok: true, driver: 'codex' }
   }
   if (format === 'openai_compatible') {
     if (supportsChatWireApi) return { ok: true, driver: 'codex' }
-    return {
-      ok: false,
-      error_code: 'PROVIDER_TRANSLATE_FAILED',
-      message: `厂商「${provider?.id || ''}」当前接口格式为 openai_compatible，内核写作仅支持 Claude Code (claude_code / anthropic) 或 Codex (codex_responses)。请前往「厂商中枢」将该厂商的 API 格式修改为 claude_code 后重试。`,
-    }
+    return { ok: true, driver: 'claude-code', bridged: true }
   }
   return {
     ok: false,
     error_code: 'PROVIDER_TRANSLATE_FAILED',
-    message: `厂商「${provider?.id || ''}」的接口格式 (${provider?.api_format || '空'}) 暂不支持内核写作，请在「厂商中枢」设为 claude_code 或 codex_responses。`,
+    message: `厂商「${provider?.id || ''}」的接口格式 (${provider?.api_format || '空'}) 暂不支持内核写作，请在「厂商中枢」设为 openai_compatible、gemini、claude_code 或 codex_responses。`,
   }
 }

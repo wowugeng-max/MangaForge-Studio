@@ -14,6 +14,8 @@ export type ClaudeCodeEnvInput = {
   apiKey?: string
 }
 
+export type ClaudeBridgeUpstreamFormat = 'openai_compatible' | 'gemini' | 'codex_responses'
+
 export type ClaudeCodeEnvResult =
   | {
       ok: true
@@ -22,6 +24,7 @@ export type ClaudeCodeEnvResult =
       modelName: string
       effort?: string
       useCliLogin: boolean
+      bridgeFormat?: ClaudeBridgeUpstreamFormat
     }
   | {
       ok: false
@@ -30,6 +33,8 @@ export type ClaudeCodeEnvResult =
     }
 
 const VALID_CLAUDE_EFFORTS = new Set(['low', 'medium', 'high', 'xhigh', 'max'])
+const CLAUDE_MODEL_ALIASES = new Set(['opus', 'sonnet', 'haiku', 'default'])
+const BRIDGED_FORMATS = new Set<ClaudeBridgeUpstreamFormat>(['openai_compatible', 'gemini', 'codex_responses'])
 
 export function normalizeAnthropicBaseUrl(rawUrl: string): string {
   const trimmed = String(rawUrl || '').trim().replace(/\/+$/, '')
@@ -49,16 +54,21 @@ export function normalizeClaudeEffort(raw?: string): string | undefined {
 
 export function buildClaudeCodeEnv(input: ClaudeCodeEnvInput): ClaudeCodeEnvResult {
   const format = String(input.provider?.api_format || '').trim().toLowerCase()
-  if (format !== 'claude_code' && format !== 'anthropic') {
+  const normalizedFormat = format === 'gemini_native' ? 'gemini' : format
+  const isDirectAnthropic = normalizedFormat === 'claude_code' || normalizedFormat === 'anthropic'
+  const bridgeFormat = BRIDGED_FORMATS.has(normalizedFormat as ClaudeBridgeUpstreamFormat)
+    ? (normalizedFormat as ClaudeBridgeUpstreamFormat)
+    : undefined
+  if (!isDirectAnthropic && !bridgeFormat) {
     return {
       ok: false,
       error_code: 'PROVIDER_TRANSLATE_FAILED',
-      message: `provider ${input.provider?.id || ''} api_format=${input.provider?.api_format || ''} is not claude_code/anthropic`,
+      message: `provider ${input.provider?.id || ''} api_format=${input.provider?.api_format || ''} is not supported by claude-code driver`,
     }
   }
 
   const authType = String(input.provider?.auth_type || '').trim().toLowerCase()
-  const useCliLogin = authType === 'cli_login' || authType === 'none'
+  const useCliLogin = isDirectAnthropic && (authType === 'cli_login' || authType === 'none')
   const apiKey = String(input.apiKey || '').trim()
   if (!useCliLogin && !apiKey) {
     return {
@@ -68,13 +78,28 @@ export function buildClaudeCodeEnv(input: ClaudeCodeEnvInput): ClaudeCodeEnvResu
     }
   }
 
+  const modelName = String(input.model?.model_name || '').trim()
   const env: Record<string, string> = {
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     DISABLE_AUTOUPDATER: '1',
   }
   const unsetEnvKeys: string[] = []
 
-  if (!useCliLogin) {
+  // Map Claude tier aliases to the user's selected model so subagents (narrative-writer,
+  // story-architect, consistency-checker, etc.) never fail with 400 unknown Claude alias
+  // when running GPT, Gemini, Grok, DeepSeek, or custom proxy models.
+  if (modelName && !CLAUDE_MODEL_ALIASES.has(modelName.toLowerCase())) {
+    env.ANTHROPIC_DEFAULT_OPUS_MODEL = modelName
+    env.ANTHROPIC_DEFAULT_SONNET_MODEL = modelName
+    env.ANTHROPIC_DEFAULT_HAIKU_MODEL = modelName
+    env.CLAUDE_CODE_SUBAGENT_MODEL = modelName
+  }
+
+  if (bridgeFormat) {
+    // Local protocol bridge will supply ANTHROPIC_BASE_URL and accept a local token.
+    env.ANTHROPIC_API_KEY = 'mangaforge-local-bridge'
+    unsetEnvKeys.push('ANTHROPIC_AUTH_TOKEN')
+  } else if (!useCliLogin) {
     if (authType === 'x-api-key' || authType === 'api_key' || authType === 'apikey') {
       env.ANTHROPIC_API_KEY = apiKey
       unsetEnvKeys.push('ANTHROPIC_AUTH_TOKEN')
@@ -102,8 +127,9 @@ export function buildClaudeCodeEnv(input: ClaudeCodeEnvInput): ClaudeCodeEnvResu
     ok: true,
     env,
     unsetEnvKeys,
-    modelName: String(input.model?.model_name || '').trim(),
+    modelName,
     effort: normalizeClaudeEffort(input.model?.reasoning_effort),
     useCliLogin,
+    bridgeFormat,
   }
 }

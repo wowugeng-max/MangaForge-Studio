@@ -75,12 +75,15 @@ describe('kernel runtime', () => {
     expect(mismatch.ok).toBe(false)
   })
 
-  test('resolveKernelDriverForProvider routes claude_code/anthropic vs codex_responses', () => {
+  test('resolveKernelDriverForProvider routes claude_code/anthropic, gemini_native, openai_compatible, and codex_responses', () => {
     expect(resolveKernelDriverForProvider({ id: 'c', api_format: 'claude_code' }, false)).toEqual({ ok: true, driver: 'claude-code' })
     expect(resolveKernelDriverForProvider({ id: 'a', api_format: 'anthropic' }, false)).toEqual({ ok: true, driver: 'claude-code' })
+    expect(resolveKernelDriverForProvider({ id: 'g', api_format: 'gemini_native' }, false)).toEqual({ ok: true, driver: 'claude-code', bridged: true })
+    expect(resolveKernelDriverForProvider({ id: 'g2', api_format: 'gemini' }, false)).toEqual({ ok: true, driver: 'claude-code', bridged: true })
     expect(resolveKernelDriverForProvider({ id: 'x', api_format: 'codex_responses' }, false)).toEqual({ ok: true, driver: 'codex' })
-    expect(resolveKernelDriverForProvider({ id: 'o', api_format: 'openai_compatible' }, false).ok).toBe(false)
+    expect(resolveKernelDriverForProvider({ id: 'o', api_format: 'openai_compatible' }, false)).toEqual({ ok: true, driver: 'claude-code', bridged: true })
     expect(resolveKernelDriverForProvider({ id: 'o', api_format: 'openai_compatible' }, true)).toEqual({ ok: true, driver: 'codex' })
+    expect(resolveKernelDriverForProvider({ id: 'u', api_format: 'unknown_proto' }, false).ok).toBe(false)
   })
 
   test('resolveExecutableCommand wraps .ps1 and .cmd shims on win32', () => {

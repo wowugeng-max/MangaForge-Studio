@@ -15,6 +15,7 @@ import { harvestKernelArtifacts, writeKernelSnapshot } from '../projection/snaps
 import { loadKernelRuntime } from '../runtime'
 import { renderKernelTemplate } from '../template'
 import { buildClaudeCodeEnv } from './env'
+import { startAnthropicProtocolBridge, type RunningAnthropicBridge } from './model-bridge'
 import { formatClaudeSkillPrompt, runClaudePrintSession } from './session'
 import { extractClaudeSpawnEvidence } from './spawn-evidence'
 
@@ -92,12 +93,26 @@ export async function runClaudeKernelCandidate(input: RunKernelCandidateInput): 
     return { ok: false, error_code: envPlan.error_code, message: envPlan.message, jobDir }
   }
 
-  // 5. 启动 Claude Code 无头运行
+  // 5. 启动 Claude Code 无头运行（若上游为 openai_compatible / gemini / codex_responses，自动挂本地协议桥）
   const recorder = createKernelEventsRecorder(jobDir)
   const runtime = loadKernelRuntime(workspace)
   const promptBody = renderKernelTemplate(contract.invoke.prompt, vars)
   const fullPrompt = formatClaudeSkillPrompt(contract.invoke.mention, promptBody)
   const timeouts = turnTimeoutsForContract(contract)
+
+  let bridge: RunningAnthropicBridge | null = null
+  const sessionEnv: Record<string, string> = { ...envPlan.env }
+  if (envPlan.bridgeFormat) {
+    bridge = startAnthropicProtocolBridge({
+      upstreamFormat: envPlan.bridgeFormat,
+      baseUrl: String((provider as any).default_base_url || ''),
+      apiKey: String(key?.key || ''),
+      authType: String((provider as any).auth_type || ''),
+      modelName: envPlan.modelName,
+      customHeaders: (provider as any).custom_headers || {},
+    })
+    sessionEnv.ANTHROPIC_BASE_URL = bridge.baseUrl
+  }
 
   input.onPhase?.('starting')
   let runResult
@@ -110,7 +125,7 @@ export async function runClaudeKernelCandidate(input: RunKernelCandidateInput): 
       model: envPlan.modelName || undefined,
       effort: envPlan.effort,
       sandbox: contract.sandbox,
-      env: envPlan.env,
+      env: sessionEnv,
       unsetEnvKeys: envPlan.unsetEnvKeys,
       extraEnv: input.sessionExtraEnv,
       argv: input.sessionArgv,
@@ -145,6 +160,8 @@ export async function runClaudeKernelCandidate(input: RunKernelCandidateInput): 
       jobDir,
       spawnEvidence: extractClaudeSpawnEvidence(readKernelEvents(jobDir)),
     }
+  } finally {
+    bridge?.close()
   }
 
   writeKernelLastMessage(jobDir, runResult.lastAgentMessage)

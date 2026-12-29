@@ -24,7 +24,7 @@ describe('kernel probe', () => {
     expect(probe.binary.ok).toBe(false)
     expect(probe.handshake.ok).toBe(false)
     expect(probe.providers['any'].ok).toBe(true)
-    expect(probe.providers['gemini']).toEqual({ ok: false, error_code: 'PROVIDER_TRANSLATE_FAILED' })
+    expect(probe.providers['gemini']).toEqual({ ok: true, driver: 'claude-code' })
     expect(probe.skills).toBe('pending')
     expect(probe.agents_spawn).toBe('pending')
     expect(existsSync(kernelProbePath(ws))).toBe(true)
